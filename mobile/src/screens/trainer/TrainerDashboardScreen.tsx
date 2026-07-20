@@ -1,0 +1,417 @@
+/**
+ * TrainerDashboardScreen
+ *
+ * Trainer-only "Преглед" screen: today's trained-clients count, unread
+ * message total, weekly compliance, and an "needs attention" client list
+ * (no completed workout in >=4 days, or none at all).
+ */
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { ChevronRight, CheckCircle } from 'lucide-react-native';
+import { format } from 'date-fns';
+import { mk } from 'date-fns/locale';
+import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { Avatar, EmptyState } from '../../components/common';
+import { supabase } from '../../services/supabase';
+import { FONTS, SPACING } from '../../utils/constants';
+import { localDateString } from '../../utils/formatters';
+import { useTheme } from '../../theme/ThemeContext';
+import type { AppColors } from '../../theme/palettes';
+import type { RootStackParamList } from '../../navigation/types';
+import type { Profile } from '../../types/database';
+
+type NavigationProp = StackNavigationProp<RootStackParamList>;
+
+const ATTENTION_DAYS_THRESHOLD = 4;
+const ATTENTION_LIST_CAP = 6;
+const LOG_LOOKBACK_DAYS = 30;
+
+interface AttentionClient {
+  client: Profile;
+  lastWorkout: string | null;
+  daysAgo: number | null;
+}
+
+const daysAgoLabel = (daysAgo: number | null): string => {
+  if (daysAgo === null) return 'Нема тренинзи';
+  if (daysAgo <= 0) return 'Последен тренинг: денес';
+  if (daysAgo === 1) return 'Последен тренинг: вчера';
+  return `Последен тренинг: пред ${daysAgo} дена`;
+};
+
+const getInitials = (fullName: string | null, username: string): string => {
+  const source = fullName && fullName.trim().length > 0 ? fullName : username;
+  return source.substring(0, 2).toUpperCase();
+};
+
+const startOfLocalDay = (d: Date): Date => {
+  const copy = new Date(d);
+  copy.setHours(0, 0, 0, 0);
+  return copy;
+};
+
+const mondayOfThisWeek = (): Date => {
+  const now = new Date();
+  const dayIdx = now.getDay() === 0 ? 6 : now.getDay() - 1; // 0 = Monday
+  const monday = startOfLocalDay(now);
+  monday.setDate(now.getDate() - dayIdx);
+  return monday;
+};
+
+const TrainerDashboardContent: React.FC = () => {
+  const navigation = useNavigation<NavigationProp>();
+  const { colors } = useTheme();
+  const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  const [clients, setClients] = useState<Profile[]>([]);
+  const [latestByClient, setLatestByClient] = useState<Record<string, string>>({});
+  const [trainedTodayCount, setTrainedTodayCount] = useState(0);
+  const [trainedThisWeekCount, setTrainedThisWeekCount] = useState(0);
+  const [unreadTotal, setUnreadTotal] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchData = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('is_trainer', false)
+        .order('created_at', { ascending: false });
+
+      if (profilesError) throw profilesError;
+
+      const clientList = profiles || [];
+      setClients(clientList);
+
+      const todayStr = localDateString();
+      const monday = mondayOfThisWeek();
+      const lookback = new Date();
+      lookback.setDate(lookback.getDate() - LOG_LOOKBACK_DAYS);
+
+      let latest: Record<string, string> = {};
+      let todaySet = new Set<string>();
+      let weekSet = new Set<string>();
+
+      if (clientList.length > 0) {
+        const userIds = clientList.map(c => c.id);
+        const { data: logs, error: logsError } = await supabase
+          .from('workout_logs')
+          .select('user_id, started_at, completed_at')
+          .in('user_id', userIds)
+          .not('completed_at', 'is', null)
+          .gte('started_at', lookback.toISOString())
+          .order('started_at', { ascending: false });
+
+        if (logsError) throw logsError;
+
+        (logs || []).forEach((log: { user_id: string; started_at: string; completed_at: string | null }) => {
+          if (!latest[log.user_id]) {
+            latest[log.user_id] = log.started_at;
+          }
+          const startedAt = new Date(log.started_at);
+          if (localDateString(startedAt) === todayStr) {
+            todaySet.add(log.user_id);
+          }
+          if (startedAt >= monday) {
+            weekSet.add(log.user_id);
+          }
+        });
+      }
+
+      setLatestByClient(latest);
+      setTrainedTodayCount(todaySet.size);
+      setTrainedThisWeekCount(weekSet.size);
+
+      const { data: conversations, error: conversationsError } = await supabase
+        .from('conversations')
+        .select('unread_count_trainer');
+
+      if (conversationsError) throw conversationsError;
+
+      const unread = (conversations || []).reduce(
+        (sum: number, c: { unread_count_trainer: number }) => sum + (c.unread_count_trainer || 0),
+        0
+      );
+      setUnreadTotal(unread);
+    } catch (err: any) {
+      console.error('❌ Error fetching trainer dashboard:', err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  const handleRefresh = () => {
+    fetchData(true);
+  };
+
+  const attentionClients: AttentionClient[] = clients
+    .map(client => {
+      const lastWorkout = latestByClient[client.id] || null;
+      const daysAgo = lastWorkout
+        ? Math.round(
+            (startOfLocalDay(new Date()).getTime() - startOfLocalDay(new Date(lastWorkout)).getTime()) /
+              (1000 * 60 * 60 * 24)
+          )
+        : null;
+      return { client, lastWorkout, daysAgo };
+    })
+    .filter(entry => entry.daysAgo === null || entry.daysAgo >= ATTENTION_DAYS_THRESHOLD)
+    .sort((a, b) => (b.daysAgo ?? Infinity) - (a.daysAgo ?? Infinity));
+
+  const visibleAttentionClients = attentionClients.slice(0, ATTENTION_LIST_CAP);
+
+  const handlePressClient = (client: Profile) => {
+    const navigate = navigation.navigate as unknown as (routeName: string, params?: object) => void;
+    navigate('TrainerClientDetail', {
+      clientId: client.id,
+      clientName: client.full_name || client.username,
+    });
+  };
+
+  const handleSeeAll = () => {
+    navigation.navigate('TrainerClients' as never);
+  };
+
+  const dateSubtitle = format(new Date(), 'EEEE, d MMMM', { locale: mk });
+  const compliancePct = clients.length > 0 ? Math.round((trainedThisWeekCount / clients.length) * 100) : 0;
+
+  return (
+    <ScreenContainer loading={loading} error={error} onRetry={() => fetchData()} scrollable={false} withHeader>
+      {({ headerInset, onScroll, scrollEventThrottle }) => (
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: headerInset }]}
+        onScroll={onScroll}
+        scrollEventThrottle={scrollEventThrottle}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.primary} />}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.header}>Преглед</Text>
+        <Text style={styles.subtitle}>{dateSubtitle}</Text>
+
+        <View style={styles.statRow}>
+          <View style={styles.statCard}>
+            <Text style={styles.statValue}>{trainedTodayCount}</Text>
+            <Text style={styles.statLabel}>ДЕНЕС ТРЕНИРАА</Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statValue}>{unreadTotal}</Text>
+            <Text style={styles.statLabel}>НЕПРОЧИТАНИ</Text>
+          </View>
+        </View>
+
+        <View style={styles.weeklyCard}>
+          <Text style={styles.weeklyTitle}>Неделна активност</Text>
+          <Text style={styles.weeklyValue}>
+            {trainedThisWeekCount}/{clients.length} клиенти тренираа оваа недела
+          </Text>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${compliancePct}%` }]} />
+          </View>
+        </View>
+
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>Потребно внимание</Text>
+        </View>
+
+        {visibleAttentionClients.length === 0 ? (
+          <EmptyState
+            iconElement={<CheckCircle size={48} color={colors.textMuted} />}
+            title="Сите клиенти се активни"
+          />
+        ) : (
+          <View style={styles.list}>
+            {visibleAttentionClients.map((entry, index) => (
+              <View key={entry.client.id}>
+                <TouchableOpacity
+                  style={styles.row}
+                  onPress={() => handlePressClient(entry.client)}
+                  activeOpacity={0.7}
+                >
+                  <Avatar
+                    imageUrl={entry.client.avatar_url}
+                    initials={getInitials(entry.client.full_name, entry.client.username)}
+                    size={44}
+                  />
+                  <View style={styles.rowInfo}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {entry.client.full_name || entry.client.username}
+                    </Text>
+                    <Text style={styles.subLine}>{daysAgoLabel(entry.daysAgo)}</Text>
+                  </View>
+                  <ChevronRight size={20} color={colors.textMuted} />
+                </TouchableOpacity>
+                {index < visibleAttentionClients.length - 1 && <View style={styles.divider} />}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {attentionClients.length > ATTENTION_LIST_CAP && (
+          <TouchableOpacity style={styles.seeAllLink} onPress={handleSeeAll} activeOpacity={0.7}>
+            <Text style={styles.seeAllText}>Види ги сите</Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
+      )}
+    </ScreenContainer>
+  );
+};
+
+const TrainerDashboardScreen: React.FC = () => (
+  <ScreenErrorBoundary>
+    <TrainerDashboardContent />
+  </ScreenErrorBoundary>
+);
+
+export default TrainerDashboardScreen;
+
+const makeStyles = (c: AppColors) => StyleSheet.create({
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: SPACING.xs,
+    paddingBottom: 120,
+  },
+  header: {
+    fontFamily: FONTS.headingBold,
+    fontSize: 26,
+    letterSpacing: -0.5,
+    color: c.text,
+  },
+  subtitle: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+    marginTop: SPACING.xs,
+    marginBottom: 20,
+    textTransform: 'capitalize',
+  },
+  statRow: {
+    flexDirection: 'row',
+    marginBottom: SPACING.md,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: c.surface,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: SPACING.md,
+    marginRight: 12,
+  },
+  statValue: {
+    fontSize: 28,
+    fontFamily: FONTS.heading,
+    color: c.primary,
+  },
+  statLabel: {
+    fontSize: FONTS.sizes.xs,
+    fontFamily: FONTS.bodyBold,
+    color: c.textMuted,
+    letterSpacing: 0.5,
+    marginTop: SPACING.xs,
+  },
+  weeklyCard: {
+    backgroundColor: c.surface,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: 20,
+    marginBottom: SPACING.lg,
+  },
+  weeklyTitle: {
+    fontSize: FONTS.sizes.lg,
+    fontFamily: FONTS.heading,
+    color: c.text,
+    marginBottom: SPACING.sm,
+  },
+  weeklyValue: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+    marginBottom: 12,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: c.surfaceHigh,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: c.primary,
+  },
+  sectionHeaderRow: {
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    fontSize: FONTS.sizes.lg,
+    fontFamily: FONTS.heading,
+    color: c.text,
+  },
+  list: {
+    borderRadius: 12,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    gap: 12,
+  },
+  rowInfo: {
+    flex: 1,
+  },
+  name: {
+    fontSize: FONTS.sizes.md,
+    fontFamily: FONTS.heading,
+    color: c.text,
+    marginBottom: 2,
+  },
+  subLine: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: c.border,
+    marginLeft: 70,
+  },
+  seeAllLink: {
+    alignItems: 'center',
+    paddingVertical: SPACING.md,
+  },
+  seeAllText: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.bodyBold,
+    color: c.primary,
+    letterSpacing: 0.5,
+  },
+});

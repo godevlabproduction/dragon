@@ -1,0 +1,267 @@
+/**
+ * InboxPage — coach message center.
+ *
+ * Two panes: the conversation list (left) and the selected thread with a
+ * composer (right). Threads stream in realtime; opening one clears its
+ * unread counter. Card attachments render as a compact readable summary.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MessageCircle, Send, Trophy, Dumbbell, Scale, Ruler, TrendingUp, Award } from 'lucide-react';
+import { Button, Input, EmptyState, Spinner } from '../components/ui';
+import { useConversations, useThread, type ConversationSummary, type ShareCard, type ChatMessage } from '../lib/chat';
+import { useAuth } from '../contexts/AuthContext';
+import './InboxPage.css';
+
+const initials = (name: string): string =>
+  name
+    .split(' ')
+    .map((w) => w[0])
+    .filter(Boolean)
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+const timeShort = (iso: string | null): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  return `${d.getDate()}.${d.getMonth() + 1}`;
+};
+
+const kg = (n: number) => `${n.toLocaleString('mk-MK')} кг`;
+
+/** Compact, readable rendering of a share-card attachment inside a bubble. */
+const ShareCardSummary = ({ card }: { card: ShareCard }) => {
+  switch (card.type) {
+    case 'pr':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <Trophy size={15} /> Нов личен рекорд
+          </div>
+          <div className="share-card__title">{card.exercise_name}</div>
+          <div className="share-card__value">
+            {kg(card.weight_kg)} × {card.reps}
+          </div>
+          {card.prev_weight_kg != null && <div className="share-card__meta">Претходно: {kg(card.prev_weight_kg)}</div>}
+        </div>
+      );
+    case 'workout_summary':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <Dumbbell size={15} /> Завршен тренинг
+          </div>
+          <div className="share-card__title">{card.workout_name}</div>
+          <div className="share-card__meta">
+            {card.duration_min} мин · {card.exercises} вежби · {kg(card.total_kg)} вкупно
+          </div>
+        </div>
+      );
+    case 'weight':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <Scale size={15} /> Тежина
+          </div>
+          <div className="share-card__value">{kg(card.weight_kg)}</div>
+          {card.delta_kg != null && (
+            <div className="share-card__meta">
+              {card.delta_kg > 0 ? '+' : ''}
+              {card.delta_kg.toLocaleString('mk-MK')} кг {card.period_label}
+            </div>
+          )}
+        </div>
+      );
+    case 'measurement':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <Ruler size={15} /> Мерење
+          </div>
+          <div className="share-card__title">{card.label}</div>
+          <div className="share-card__value">{card.value_cm.toLocaleString('mk-MK')} см</div>
+        </div>
+      );
+    case 'photo_compare':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <TrendingUp size={15} /> Напредок (фотографии)
+          </div>
+          <div className="share-card__meta">
+            Споредба: {new Date(card.before_date).toLocaleDateString('mk-MK')} →{' '}
+            {new Date(card.after_date).toLocaleDateString('mk-MK')}
+          </div>
+        </div>
+      );
+    case 'badge':
+      return (
+        <div className="share-card">
+          <div className="share-card__head">
+            <Award size={15} /> Ново достигнување
+          </div>
+          <div className="share-card__meta">{card.badge_id}</div>
+        </div>
+      );
+    default:
+      return null;
+  }
+};
+
+const Avatar = ({ name, url }: { name: string; url: string | null }) => (
+  <span className="avatar-circle" aria-hidden>
+    {url ? <img src={url} alt="" /> : initials(name)}
+  </span>
+);
+
+const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => {
+  const { session } = useAuth();
+  const coachId = session?.user?.id;
+  const { messages, loading, send, markRead } = useThread(conversation.id);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // Clear the unread counter when the thread is opened.
+  useEffect(() => {
+    if (conversation.unread_count_trainer > 0) void markRead();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation.id]);
+
+  // Keep the view pinned to the newest message.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [messages.length]);
+
+  const onSend = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    const res = await send(text);
+    if (res.success) setDraft('');
+    setSending(false);
+  };
+
+  return (
+    <section className="inbox__thread">
+      <header className="inbox__thread-head">
+        <Avatar name={conversation.clientName} url={conversation.clientAvatar} />
+        <span className="inbox__thread-name">{conversation.clientName}</span>
+      </header>
+
+      <div className="inbox__messages" ref={scrollRef}>
+        {loading ? (
+          <Spinner center label="Вчитување пораки" />
+        ) : (
+          messages.map((m: ChatMessage) => {
+            const out = m.sender_id === coachId;
+            return (
+              <div key={m.id} className={`msg ${out ? 'msg--out' : 'msg--in'}`}>
+                {m.card ? (
+                  <ShareCardSummary card={m.card} />
+                ) : (
+                  <>
+                    {m.content}
+                    {m.image_url && <img className="msg__img" src={m.image_url} alt="" />}
+                  </>
+                )}
+                <span className="msg__time">{timeShort(m.created_at)}</span>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="inbox__composer">
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void onSend();
+            }
+          }}
+          placeholder="Напиши порака…"
+          aria-label="Порака"
+        />
+        <Button onClick={onSend} disabled={!draft.trim() || sending} leftIcon={<Send size={16} />}>
+          Прати
+        </Button>
+      </div>
+    </section>
+  );
+};
+
+const InboxPage = () => {
+  const { conversations, loading } = useConversations();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const selected = useMemo(
+    () => conversations.find((c) => c.id === selectedId) ?? null,
+    [conversations, selectedId]
+  );
+
+  return (
+    <div className="page inbox-page">
+      <div className="page-head">
+        <h1 className="u-page-title">Пораки</h1>
+        <p className="u-muted">Разговори со твоите клиенти.</p>
+      </div>
+
+      <div className="inbox">
+        <aside className="inbox__list">
+          <div className="inbox__list-head">Разговори</div>
+          <div className="inbox__list-scroll">
+            {loading ? (
+              <Spinner center label="Вчитување" />
+            ) : conversations.length === 0 ? (
+              <EmptyState
+                icon={<MessageCircle size={28} />}
+                title="Нема разговори"
+                description="Разговорите со клиентите ќе се појават тука."
+              />
+            ) : (
+              conversations.map((c) => (
+                <button
+                  key={c.id}
+                  className={`inbox__conv ${c.id === selectedId ? 'is-active' : ''}`}
+                  onClick={() => setSelectedId(c.id)}
+                >
+                  <Avatar name={c.clientName} url={c.clientAvatar} />
+                  <div className="inbox__conv-info">
+                    <div className="inbox__conv-name">{c.clientName}</div>
+                    <div className={`inbox__conv-preview ${c.unread_count_trainer > 0 ? 'is-unread' : ''}`}>
+                      {c.lastMessage || 'Нема пораки'}
+                    </div>
+                  </div>
+                  <div className="inbox__conv-meta">
+                    <span className="inbox__conv-time">{timeShort(c.last_message_at)}</span>
+                    {c.unread_count_trainer > 0 && <span className="inbox__unread">{c.unread_count_trainer}</span>}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        </aside>
+
+        {selected ? (
+          <ThreadPane key={selected.id} conversation={selected} />
+        ) : (
+          <section className="inbox__thread">
+            <div className="inbox__placeholder">Избери разговор за да започнеш.</div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default InboxPage;

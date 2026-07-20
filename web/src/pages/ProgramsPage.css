@@ -1,0 +1,434 @@
+/* Programs builder — program list + weekly drag-and-drop grid */
+
+.pb-layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: var(--space-xl);
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .pb-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- Master: program list ---- */
+.pb-plist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+.pb-prow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.pb-prow:hover {
+  border-color: var(--color-border-strong);
+}
+.pb-prow--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-softer);
+}
+.pb-prow__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.pb-prow__name {
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-prow__meta {
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+  margin-top: 2px;
+}
+
+/* ---- Detail ---- */
+.pb-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+/* builder = week grid (left, fills) + exercises sidebar (right) */
+.pb-builder {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-lg);
+}
+.pb-builder .pb-weeks {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pb-builder .pb-sidebar {
+  flex: none;
+}
+@media (max-width: 1000px) {
+  .pb-builder {
+    flex-direction: column;
+  }
+  .pb-builder .pb-sidebar {
+    width: 100%;
+  }
+}
+
+/* ---- Exercises sidebar ---- */
+.pb-sidebar {
+  width: 244px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+  position: sticky;
+  top: var(--space-lg);
+  max-height: calc(100vh - 140px);
+}
+.pb-sidebar__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+}
+.pb-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pb-search__icon {
+  position: absolute;
+  left: 9px;
+  color: var(--color-text-subtle);
+  pointer-events: none;
+}
+.pb-search__input {
+  width: 100%;
+  padding: 7px 10px 7px 30px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+}
+.pb-mgselect {
+  padding: 7px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+}
+.pb-exliblist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-sm);
+  overflow-y: auto;
+}
+.pb-exlib {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: grab;
+  touch-action: none;
+}
+.pb-exlib:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-softer);
+}
+.pb-exlib--dragging {
+  opacity: 0.4;
+}
+.pb-exlib__grip {
+  flex: none;
+  color: var(--color-text-subtle);
+}
+.pb-exlib__body {
+  min-width: 0;
+}
+.pb-exlib__name {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-exlib__meta {
+  font-size: 11px;
+  color: var(--color-text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Week grid: two stacked rows (Пон–Чет, Пет–Нед) ----
+   Both rows use a 4-column track so day cards keep the same comfortable size;
+   row 2 (Пет–Нед) simply fills the first 3 of its 4 columns. */
+.pb-weeks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.pb-week {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.pb-day {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pb-day--over {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-soft);
+}
+.pb-day__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+}
+.pb-day__name {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  color: var(--color-text);
+}
+.pb-day__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-active);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pb-day__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-sm);
+  min-height: 90px;
+  flex: 1 1 auto;
+}
+.pb-day__empty {
+  margin: auto;
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+  padding: var(--space-md) var(--space-sm);
+  line-height: 1.4;
+}
+
+/* exercise chip in a day */
+.pb-exitem {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+}
+.pb-exitem__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pb-exitem__name {
+  font-size: var(--fs-sm);
+  color: var(--color-text);
+  line-height: 1.3;
+  word-break: break-word;
+}
+.pb-exitem__inputs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.pb-exitem__x {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-xs);
+}
+.pb-mini {
+  width: 34px;
+  padding: 2px 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-xs);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pb-mini--reps {
+  width: 52px;
+}
+.pb-mini:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.pb-day__add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  margin: 0 var(--space-sm) var(--space-sm);
+  padding: 5px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.pb-day__add:hover {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary);
+}
+
+/* drag overlay */
+.pb-drag-overlay {
+  padding: 7px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* shared icon button */
+.pb-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+}
+.pb-iconbtn:hover {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.pb-empty-ex {
+  color: var(--color-text-subtle);
+  font-size: var(--fs-sm);
+  padding: var(--space-md);
+  text-align: center;
+}
+
+/* ---- exercise picker (modal) ---- */
+.pb-picker {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.pb-picker__row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-sm) var(--space-md);
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+}
+.pb-picker__row:last-child {
+  border-bottom: none;
+}
+.pb-picker__row:hover {
+  background: var(--color-surface-alt);
+}
+.pb-picker__meta {
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+}
+
+/* ---- modal form bits ---- */
+.pb-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+.pb-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.pb-chiprow {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.pb-chip {
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.pb-chip--on {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-active);
+}
+.pb-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--fs-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.pb-form-err {
+  color: var(--color-danger);
+  font-size: var(--fs-sm);
+}

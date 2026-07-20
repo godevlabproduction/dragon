@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Dragon",
+    "slug": "dragon",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/adaptive-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0E1826"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dragonfitness.app",
+      "buildNumber": "1.0.0",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.dragonfitness.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0E1826"
+      }
+    },
+    "plugins": [
+      "expo-notifications",
+      "expo-video"
+    ],
+    "icon": "./assets/icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "201631f2-df2f-4a81-a738-fd1414c566d9"
+      }
+    }
+  }
+}

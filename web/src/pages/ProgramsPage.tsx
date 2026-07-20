@@ -1,0 +1,814 @@
+/**
+ * ProgramsPage — Programs library + weekly drag-and-drop workout builder.
+ *
+ * Left: program list (create / rename / delete / duplicate).
+ * Right: for the selected program, an exercises sidebar (search + muscle-group
+ * filter, each row draggable) beside a 7-day weekly grid (Понеделник…Недела).
+ * Each day column is a single droppable cell. Dropping an exercise onto a day
+ * lazily creates that day's workout (day_number 1..7) and appends the exercise
+ * with default sets/reps; sets & reps are edited inline and saved on blur.
+ *
+ * Mirrors the meal-plan builder's clean, data-dense grid + sidebar feel.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import {
+  ClipboardList,
+  CopyPlus,
+  Dumbbell,
+  GripVertical,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  Spinner,
+} from '../components/ui';
+import {
+  PROGRAM_DAYS,
+  addExerciseToDay,
+  createProgram,
+  deleteProgram,
+  duplicateProgram,
+  getWeeklyWorkouts,
+  listExercises,
+  listPrograms,
+  removeWorkoutExercise,
+  updateProgram,
+  updateWorkoutExercise,
+  type Difficulty,
+  type Exercise,
+  type NewProgramInput,
+  type Program,
+  type WorkoutExercise,
+  type WorkoutWithExercises,
+} from '../lib/programs';
+import './ProgramsPage.css';
+
+const DIFFICULTIES: { value: Difficulty; label: string }[] = [
+  { value: 'beginner', label: 'Почетник' },
+  { value: 'intermediate', label: 'Средно' },
+  { value: 'advanced', label: 'Напредно' },
+];
+const difficultyLabel = (v: Difficulty) =>
+  DIFFICULTIES.find((d) => d.value === v)?.label ?? v;
+
+const toInt = (v: string) => Number(v.trim().replace(',', '.'));
+
+// -------------------- Program create/edit modal --------------------
+
+interface ProgramFormState {
+  name: string;
+  description: string;
+  weeks: string;
+  daysPerWeek: string;
+  difficulty: Difficulty;
+  isStarter: boolean;
+}
+const emptyProgramForm: ProgramFormState = {
+  name: '',
+  description: '',
+  weeks: '8',
+  daysPerWeek: '3',
+  difficulty: 'intermediate',
+  isStarter: false,
+};
+
+function ProgramModal({
+  open,
+  editing,
+  onClose,
+  onSaved,
+  createdBy,
+}: {
+  open: boolean;
+  editing: Program | null;
+  onClose: () => void;
+  onSaved: (program?: Program) => void;
+  createdBy: string;
+}) {
+  const [form, setForm] = useState<ProgramFormState>(emptyProgramForm);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setForm(
+      editing
+        ? {
+            name: editing.name,
+            description: editing.description ?? '',
+            weeks: String(editing.duration_weeks),
+            daysPerWeek: String(editing.days_per_week),
+            difficulty: editing.difficulty,
+            isStarter: editing.is_starter,
+          }
+        : emptyProgramForm,
+    );
+  }, [open, editing]);
+
+  const submit = async () => {
+    const name = form.name.trim();
+    const weeks = toInt(form.weeks);
+    const days = toInt(form.daysPerWeek);
+    if (!name) return setError('Внесете име на програмата.');
+    if (!Number.isInteger(weeks) || weeks < 1) return setError('Внесете важечки број на недели.');
+    if (!Number.isInteger(days) || days < 1 || days > 7)
+      return setError('Дена во недела мора да е број од 1 до 7.');
+
+    setError(null);
+    setSaving(true);
+    const payload: NewProgramInput = {
+      name,
+      description: form.description,
+      duration_weeks: weeks,
+      days_per_week: days,
+      difficulty: form.difficulty,
+      is_starter: form.isStarter,
+    };
+    if (editing) {
+      const res = await updateProgram(editing.id, payload);
+      setSaving(false);
+      if (!res.success) return setError(res.error ?? 'Неуспешно зачувување.');
+      onSaved(undefined);
+    } else {
+      const res = await createProgram(payload, createdBy);
+      setSaving(false);
+      if (!res.success) return setError(res.error ?? 'Неуспешно зачувување.');
+      onSaved(res.program);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={editing ? 'Измени програма' : 'Нова програма'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Откажи
+          </Button>
+          <Button onClick={submit} disabled={saving}>
+            {saving ? 'Се зачувува…' : 'Зачувај'}
+          </Button>
+        </>
+      }
+    >
+      <div className="pb-form-stack">
+        <Field
+          label="Име"
+          value={form.name}
+          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          placeholder="пр. Сила за почетници"
+        />
+        <Field
+          label="Опис"
+          value={form.description}
+          onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+          placeholder="Краток опис…"
+        />
+        <div className="pb-form-row">
+          <Field
+            label="Недели"
+            value={form.weeks}
+            inputMode="numeric"
+            onChange={(e) => setForm((f) => ({ ...f, weeks: e.target.value }))}
+          />
+          <Field
+            label="Дена во недела"
+            value={form.daysPerWeek}
+            inputMode="numeric"
+            onChange={(e) => setForm((f) => ({ ...f, daysPerWeek: e.target.value }))}
+          />
+        </div>
+        <div>
+          <div className="field__label" style={{ marginBottom: 6 }}>
+            Тежина
+          </div>
+          <div className="pb-chiprow">
+            {DIFFICULTIES.map((d) => (
+              <button
+                key={d.value}
+                type="button"
+                className={`pb-chip${form.difficulty === d.value ? ' pb-chip--on' : ''}`}
+                onClick={() => setForm((f) => ({ ...f, difficulty: d.value }))}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="pb-check">
+          <input
+            type="checkbox"
+            checked={form.isStarter}
+            onChange={(e) => setForm((f) => ({ ...f, isStarter: e.target.checked }))}
+          />
+          Почетна програма (за бесплатни корисници)
+        </label>
+        {error && <div className="pb-form-err">{error}</div>}
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------- Exercise picker modal (per day) --------------------
+
+function ExercisePickerModal({
+  open,
+  dayLabel,
+  exercises,
+  onClose,
+  onPick,
+}: {
+  open: boolean;
+  dayLabel: string;
+  exercises: Exercise[];
+  onClose: () => void;
+  onPick: (exercise: Exercise) => void;
+}) {
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (open) setQuery('');
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return exercises.slice(0, 60);
+    return exercises.filter((e) => e.name_mk.toLowerCase().includes(q)).slice(0, 60);
+  }, [query, exercises]);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Додади вежба · ${dayLabel}`}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Затвори
+        </Button>
+      }
+    >
+      <div className="pb-form-stack">
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Пребарај вежба…"
+          autoFocus
+        />
+        <div className="pb-picker">
+          {filtered.length === 0 ? (
+            <div className="pb-empty-ex" style={{ padding: 'var(--space-md)' }}>
+              Нема пронајдени вежби.
+            </div>
+          ) : (
+            filtered.map((ex) => (
+              <button
+                key={ex.id}
+                type="button"
+                className="pb-picker__row"
+                onClick={() => onPick(ex)}
+              >
+                <div>{ex.name_mk}</div>
+                <div className="pb-picker__meta">
+                  {ex.muscle_groups?.length
+                    ? ex.muscle_groups.join(', ')
+                    : difficultyLabel(ex.difficulty)}
+                </div>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------- Draggable exercise (sidebar) --------------------
+
+function DraggableExercise({ exercise }: { exercise: Exercise }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `ex-${exercise.id}`,
+    data: { exercise },
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`pb-exlib${isDragging ? ' pb-exlib--dragging' : ''}`}
+      {...listeners}
+      {...attributes}
+    >
+      <GripVertical size={14} className="pb-exlib__grip" />
+      <div className="pb-exlib__body">
+        <div className="pb-exlib__name">{exercise.name_mk}</div>
+        {exercise.muscle_groups?.length ? (
+          <div className="pb-exlib__meta">{exercise.muscle_groups.join(', ')}</div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+// -------------------- One exercise row in a day cell --------------------
+
+function DayExerciseRow({
+  we,
+  onSave,
+  onRemove,
+}: {
+  we: WorkoutExercise;
+  onSave: (id: string, sets: number, reps: string) => void;
+  onRemove: (we: WorkoutExercise) => void;
+}) {
+  const [sets, setSets] = useState(String(we.sets));
+  const [reps, setReps] = useState(we.reps);
+
+  useEffect(() => {
+    setSets(String(we.sets));
+    setReps(we.reps);
+  }, [we.sets, we.reps]);
+
+  const commit = () => {
+    const setsN = toInt(sets);
+    const safeSets = Number.isInteger(setsN) && setsN > 0 ? setsN : we.sets;
+    const safeReps = reps.trim() || we.reps;
+    if (safeSets !== we.sets || safeReps !== we.reps) onSave(we.id, safeSets, safeReps);
+    setSets(String(safeSets));
+    setReps(safeReps);
+  };
+
+  return (
+    <div className="pb-exitem">
+      <div className="pb-exitem__body">
+        <div className="pb-exitem__name">{we.exercise?.name_mk ?? 'Вежба'}</div>
+        <div className="pb-exitem__inputs">
+          <input
+            className="pb-mini"
+            value={sets}
+            inputMode="numeric"
+            aria-label="Серии"
+            onChange={(e) => setSets(e.target.value)}
+            onBlur={commit}
+          />
+          <span className="pb-exitem__x">×</span>
+          <input
+            className="pb-mini pb-mini--reps"
+            value={reps}
+            aria-label="Повторувања"
+            onChange={(e) => setReps(e.target.value)}
+            onBlur={commit}
+          />
+        </div>
+      </div>
+      <button
+        type="button"
+        className="pb-iconbtn"
+        title="Отстрани"
+        onClick={() => onRemove(we)}
+      >
+        <X size={13} />
+      </button>
+    </div>
+  );
+}
+
+// -------------------- Droppable day column --------------------
+
+function DayColumn({
+  day,
+  workout,
+  onSave,
+  onRemove,
+  onAdd,
+}: {
+  day: { day: number; full: string; short: string };
+  workout: WorkoutWithExercises | undefined;
+  onSave: (id: string, sets: number, reps: string) => void;
+  onRemove: (we: WorkoutExercise) => void;
+  onAdd: (dayNumber: number) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: `day-${day.day}` });
+  const list = workout?.workout_exercises ?? [];
+
+  return (
+    <div className={`pb-day${isOver ? ' pb-day--over' : ''}`}>
+      <div className="pb-day__head">
+        <span className="pb-day__name">{day.full}</span>
+        <span className="pb-day__count">{list.length}</span>
+      </div>
+      <div ref={setNodeRef} className="pb-day__body">
+        {list.length === 0 ? (
+          <div className="pb-day__empty">
+            {isOver ? 'Пушти тука' : 'Ден за одмор · повлечи вежба'}
+          </div>
+        ) : (
+          list.map((we) => (
+            <DayExerciseRow key={we.id} we={we} onSave={onSave} onRemove={onRemove} />
+          ))
+        )}
+      </div>
+      <button type="button" className="pb-day__add" onClick={() => onAdd(day.day)}>
+        <Plus size={13} /> Додади вежба
+      </button>
+    </div>
+  );
+}
+
+// ------------------------------ Page ------------------------------
+
+const ProgramsPage = () => {
+  const { session } = useAuth();
+  const coachId = session?.user?.id ?? '';
+
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [loadingPrograms, setLoadingPrograms] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const [week, setWeek] = useState<WorkoutWithExercises[]>([]);
+  const [loadingWeek, setLoadingWeek] = useState(false);
+
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exQuery, setExQuery] = useState('');
+  const [muscle, setMuscle] = useState<string>('');
+
+  const [activeExercise, setActiveExercise] = useState<Exercise | null>(null);
+
+  const [programModal, setProgramModal] = useState<{ open: boolean; editing: Program | null }>({
+    open: false,
+    editing: null,
+  });
+  const [picker, setPicker] = useState<{ open: boolean; day: number }>({ open: false, day: 1 });
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+  );
+
+  const selected = useMemo(
+    () => programs.find((p) => p.id === selectedId) ?? null,
+    [programs, selectedId],
+  );
+
+  const workoutByDay = useMemo(() => {
+    const map = new Map<number, WorkoutWithExercises>();
+    for (const w of week) if (w.day_number != null) map.set(w.day_number, w);
+    return map;
+  }, [week]);
+
+  const muscleGroups = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of exercises) for (const m of e.muscle_groups ?? []) set.add(m);
+    return Array.from(set).sort();
+  }, [exercises]);
+
+  const filteredExercises = useMemo(() => {
+    const q = exQuery.trim().toLowerCase();
+    return exercises.filter((e) => {
+      if (q && !e.name_mk.toLowerCase().includes(q)) return false;
+      if (muscle && !(e.muscle_groups ?? []).includes(muscle)) return false;
+      return true;
+    });
+  }, [exercises, exQuery, muscle]);
+
+  const loadPrograms = useCallback(async () => {
+    setLoadingPrograms(true);
+    const rows = await listPrograms();
+    setPrograms(rows);
+    setLoadingPrograms(false);
+    setSelectedId((prev) => {
+      if (prev && rows.some((p) => p.id === prev)) return prev;
+      return rows[0]?.id ?? null;
+    });
+  }, []);
+
+  const loadWeek = useCallback(async (programId: string) => {
+    setLoadingWeek(true);
+    const rows = await getWeeklyWorkouts(programId);
+    setWeek(rows);
+    setLoadingWeek(false);
+  }, []);
+
+  useEffect(() => {
+    void loadPrograms();
+  }, [loadPrograms]);
+
+  useEffect(() => {
+    if (selectedId) void loadWeek(selectedId);
+    else setWeek([]);
+  }, [selectedId, loadWeek]);
+
+  useEffect(() => {
+    void listExercises().then(setExercises);
+  }, []);
+
+  const handleDeleteProgram = async (program: Program) => {
+    if (!window.confirm(`Избриши ја програмата „${program.name}“ и сите нејзини тренинзи?`)) return;
+    const res = await deleteProgram(program.id);
+    if (!res.success) return window.alert(res.error ?? 'Не успеа бришењето.');
+    if (selectedId === program.id) setSelectedId(null);
+    await loadPrograms();
+  };
+
+  const handleDuplicateProgram = async (program: Program) => {
+    const res = await duplicateProgram(program.id, coachId);
+    if (!res.success) return window.alert(res.error ?? 'Не успеа копирањето.');
+    await loadPrograms();
+    if (res.program) setSelectedId(res.program.id);
+  };
+
+  const dropExerciseOnDay = async (dayNumber: number, exercise: Exercise) => {
+    if (!selectedId) return;
+    const res = await addExerciseToDay(selectedId, dayNumber, exercise.id, coachId);
+    if (!res.success) return window.alert(res.error ?? 'Не успеа додавањето.');
+    await loadWeek(selectedId);
+  };
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const ex = event.active.data.current?.exercise as Exercise | undefined;
+    setActiveExercise(ex ?? null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveExercise(null);
+    const { active, over } = event;
+    if (!over) return;
+    const overId = String(over.id);
+    if (!overId.startsWith('day-')) return;
+    const dayNumber = Number(overId.slice(4));
+    const exercise = active.data.current?.exercise as Exercise | undefined;
+    if (!exercise || !Number.isInteger(dayNumber)) return;
+    void dropExerciseOnDay(dayNumber, exercise);
+  };
+
+  const handleSaveExercise = (id: string, sets: number, reps: string) => {
+    // optimistic local update
+    setWeek((prev) =>
+      prev.map((w) => ({
+        ...w,
+        workout_exercises: w.workout_exercises.map((we) =>
+          we.id === id ? { ...we, sets, reps } : we,
+        ),
+      })),
+    );
+    const target = week
+      .flatMap((w) => w.workout_exercises)
+      .find((we) => we.id === id);
+    void updateWorkoutExercise(id, {
+      sets,
+      reps,
+      rest_seconds: target?.rest_seconds ?? 60,
+      notes: target?.notes ?? null,
+    });
+  };
+
+  const handleRemoveExercise = async (we: WorkoutExercise) => {
+    setWeek((prev) =>
+      prev.map((w) => ({
+        ...w,
+        workout_exercises: w.workout_exercises.filter((x) => x.id !== we.id),
+      })),
+    );
+    const res = await removeWorkoutExercise(we.id);
+    if (!res.success) {
+      window.alert(res.error ?? 'Не успеа отстранувањето.');
+      if (selectedId) await loadWeek(selectedId);
+    }
+  };
+
+  const pickerDayLabel =
+    PROGRAM_DAYS.find((d) => d.day === picker.day)?.full ?? '';
+
+  return (
+    <div className="page">
+      <div className="page-head u-row u-between u-wrap u-gap-md">
+        <div>
+          <h1 className="u-page-title">Програми</h1>
+          <p className="u-muted">
+            Гради неделни програми — повлечи вежби во деновите од неделата.
+          </p>
+        </div>
+        <Button
+          leftIcon={<Plus size={16} />}
+          onClick={() => setProgramModal({ open: true, editing: null })}
+        >
+          Нова програма
+        </Button>
+      </div>
+
+      <div className="pb-layout">
+        {/* Master: program list */}
+        <Card title="Програми" flush>
+          <div className="pb-plist">
+            {loadingPrograms ? (
+              <Spinner center label="Вчитување…" />
+            ) : programs.length === 0 ? (
+              <EmptyState
+                icon={<ClipboardList size={22} />}
+                title="Нема програми"
+                description="Креирај ја првата програма горе десно."
+              />
+            ) : (
+              programs.map((p) => (
+                <div
+                  key={p.id}
+                  className={`pb-prow${p.id === selectedId ? ' pb-prow--active' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="pb-prow__body"
+                    onClick={() => setSelectedId(p.id)}
+                  >
+                    <div className="pb-prow__name">{p.name}</div>
+                    <div className="pb-prow__meta">
+                      {p.duration_weeks} нед. · {difficultyLabel(p.difficulty)}
+                      {p.is_starter ? ' · почетна' : ''}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="pb-iconbtn"
+                    title="Измени"
+                    onClick={() => setProgramModal({ open: true, editing: p })}
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="pb-iconbtn"
+                    title="Копирај програма"
+                    onClick={() => handleDuplicateProgram(p)}
+                  >
+                    <CopyPlus size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="pb-iconbtn"
+                    title="Избриши"
+                    onClick={() => handleDeleteProgram(p)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+
+        {/* Detail: weekly builder */}
+        <div>
+          {!selected ? (
+            <Card>
+              <EmptyState
+                icon={<Dumbbell size={22} />}
+                title="Избери програма"
+                description="Избери програма лево за да ја градиш неделата."
+              />
+            </Card>
+          ) : (
+            <div className="pb-detail">
+              <div className="u-row u-between u-wrap u-gap-md">
+                <div>
+                  <h2 className="u-section-title">{selected.name}</h2>
+                  {selected.description && <p className="u-muted">{selected.description}</p>}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Pencil size={15} />}
+                  onClick={() => setProgramModal({ open: true, editing: selected })}
+                >
+                  Измени детали
+                </Button>
+              </div>
+
+              <DndContext
+                sensors={sensors}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+              >
+                <div className="pb-builder">
+                  {/* Weekly grid — two stacked rows (Пон–Чет, Пет–Нед) so the
+                      full week fits without shrinking cells or scrolling. */}
+                  <div className="pb-weeks">
+                    {loadingWeek ? (
+                      <Spinner center label="Вчитување…" />
+                    ) : (
+                      <>
+                        {[PROGRAM_DAYS.slice(0, 4), PROGRAM_DAYS.slice(4)].map(
+                          (days, rowIdx) => (
+                            <div key={rowIdx} className="pb-week">
+                              {days.map((d) => (
+                                <DayColumn
+                                  key={d.day}
+                                  day={d}
+                                  workout={workoutByDay.get(d.day)}
+                                  onSave={handleSaveExercise}
+                                  onRemove={handleRemoveExercise}
+                                  onAdd={(day) => setPicker({ open: true, day })}
+                                />
+                              ))}
+                            </div>
+                          ),
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {/* Exercises sidebar (right of the grid) */}
+                  <aside className="pb-sidebar">
+                    <div className="pb-sidebar__head">
+                      <div className="pb-search">
+                        <Search size={15} className="pb-search__icon" />
+                        <input
+                          className="pb-search__input"
+                          value={exQuery}
+                          onChange={(e) => setExQuery(e.target.value)}
+                          placeholder="Пребарај вежба…"
+                        />
+                      </div>
+                      <select
+                        className="pb-mgselect"
+                        value={muscle}
+                        onChange={(e) => setMuscle(e.target.value)}
+                      >
+                        <option value="">Сите мускулни групи</option>
+                        {muscleGroups.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="pb-exliblist">
+                      {filteredExercises.length === 0 ? (
+                        <div className="pb-empty-ex">Нема пронајдени вежби.</div>
+                      ) : (
+                        filteredExercises.map((ex) => (
+                          <DraggableExercise key={ex.id} exercise={ex} />
+                        ))
+                      )}
+                    </div>
+                  </aside>
+                </div>
+
+                <DragOverlay>
+                  {activeExercise ? (
+                    <div className="pb-drag-overlay">{activeExercise.name_mk}</div>
+                  ) : null}
+                </DragOverlay>
+              </DndContext>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ProgramModal
+        open={programModal.open}
+        editing={programModal.editing}
+        createdBy={coachId}
+        onClose={() => setProgramModal({ open: false, editing: null })}
+        onSaved={(program) => {
+          setProgramModal({ open: false, editing: null });
+          void loadPrograms().then(() => {
+            if (program) setSelectedId(program.id);
+          });
+        }}
+      />
+
+      <ExercisePickerModal
+        open={picker.open}
+        dayLabel={pickerDayLabel}
+        exercises={exercises}
+        onClose={() => setPicker((p) => ({ ...p, open: false }))}
+        onPick={(exercise) => {
+          setPicker((p) => ({ ...p, open: false }));
+          void dropExerciseOnDay(picker.day, exercise);
+        }}
+      />
+    </div>
+  );
+};
+
+export default ProgramsPage;

@@ -1,0 +1,307 @@
+/**
+ * FeedPage — coach broadcast feed and group management.
+ *
+ * Feed tab: compose a post (text + optional image URL) and manage existing
+ * coach posts (delete). Groups tab: list/create/delete groups and, per group,
+ * add or remove clients from the roster.
+ */
+
+import { useEffect, useMemo, useState } from 'react';
+import { Trash2, Plus, Users, Rss, UserPlus, UserMinus } from 'lucide-react';
+import { Button, Card, Field, Modal, EmptyState, Spinner, Badge } from '../components/ui';
+import {
+  useCoachFeed,
+  useGroups,
+  useClients,
+  type CoachGroup,
+  type ClientProfile,
+} from '../lib/feed';
+import './FeedPage.css';
+
+const dateMk = (iso: string) => new Date(iso).toLocaleDateString('mk-MK', { day: 'numeric', month: 'long', year: 'numeric' });
+
+const nameOf = (p: ClientProfile) => p.full_name || p.username;
+
+const initials = (name: string) =>
+  name.split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
+
+const Avatar = ({ name, url }: { name: string; url: string | null }) => (
+  <span className="avatar-circle" aria-hidden>
+    {url ? <img src={url} alt="" /> : initials(name)}
+  </span>
+);
+
+/* --------------------------- Feed tab --------------------------- */
+
+const FeedTab = () => {
+  const { posts, loading, createPost, deletePost } = useCoachFeed();
+  const [content, setContent] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (!content.trim() || busy) return;
+    setBusy(true);
+    setErr(null);
+    const res = await createPost(content, imageUrl || undefined);
+    if (res.success) {
+      setContent('');
+      setImageUrl('');
+    } else {
+      setErr(res.error ?? 'Грешка при објавување.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="feed-grid">
+      <Card title="Нова објава">
+        <div className="composer-fields">
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            placeholder="Сподели известување со сите клиенти…"
+            aria-label="Содржина на објавата"
+          />
+          <Field
+            label="Слика (URL, опционално)"
+            value={imageUrl}
+            onChange={(e) => setImageUrl(e.target.value)}
+            placeholder="https://…"
+          />
+          {err && <span style={{ color: 'var(--color-danger)', fontSize: 'var(--fs-sm)' }}>{err}</span>}
+          <div>
+            <Button onClick={submit} disabled={!content.trim() || busy} leftIcon={<Plus size={16} />}>
+              Објави
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {loading ? (
+        <Spinner center label="Вчитување објави" />
+      ) : posts.length === 0 ? (
+        <EmptyState icon={<Rss size={28} />} title="Нема објави" description="Твоите објави ќе се појават тука." />
+      ) : (
+        posts.map((p) => (
+          <article key={p.id} className="post">
+            <div className="post__head">
+              <span className="post__date">{dateMk(p.created_at)}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Trash2 size={15} />}
+                onClick={() => deletePost(p.id)}
+                aria-label="Избриши објава"
+              >
+                Избриши
+              </Button>
+            </div>
+            <div className="post__content">{p.content}</div>
+            {p.image_url && <img className="post__img" src={p.image_url} alt="" />}
+          </article>
+        ))
+      )}
+    </div>
+  );
+};
+
+/* ------------------------- Group members ------------------------ */
+
+const MemberManager = ({
+  group,
+  clients,
+  fetchMembers,
+  addMember,
+  removeMember,
+}: {
+  group: CoachGroup;
+  clients: ClientProfile[];
+  fetchMembers: (groupId: string) => Promise<ClientProfile[]>;
+  addMember: (groupId: string, userId: string) => Promise<{ success: boolean; error?: string }>;
+  removeMember: (groupId: string, userId: string) => Promise<{ success: boolean; error?: string }>;
+}) => {
+  const [memberIds, setMemberIds] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetchMembers(group.id).then((rows) => {
+      if (active) {
+        setMemberIds(new Set(rows.map((r) => r.id)));
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [group.id, fetchMembers]);
+
+  const { members, nonMembers } = useMemo(() => {
+    const members: ClientProfile[] = [];
+    const nonMembers: ClientProfile[] = [];
+    clients.forEach((c) => (memberIds.has(c.id) ? members : nonMembers).push(c));
+    return { members, nonMembers };
+  }, [clients, memberIds]);
+
+  const add = async (c: ClientProfile) => {
+    setMemberIds((prev) => new Set(prev).add(c.id));
+    const res = await addMember(group.id, c.id);
+    if (!res.success) setMemberIds((prev) => { const n = new Set(prev); n.delete(c.id); return n; });
+  };
+  const remove = async (c: ClientProfile) => {
+    setMemberIds((prev) => { const n = new Set(prev); n.delete(c.id); return n; });
+    const res = await removeMember(group.id, c.id);
+    if (!res.success) setMemberIds((prev) => new Set(prev).add(c.id));
+  };
+
+  if (loading) return <Spinner center label="Вчитување членови" />;
+
+  return (
+    <div>
+      <div className="member-section-title">Членови ({members.length})</div>
+      <div className="member-list">
+        {members.length === 0 ? (
+          <span className="u-muted" style={{ fontSize: 'var(--fs-sm)' }}>Сè уште нема членови.</span>
+        ) : (
+          members.map((c) => (
+            <div key={c.id} className="member-row">
+              <Avatar name={nameOf(c)} url={c.avatar_url} />
+              <span className="member-row__name">{nameOf(c)}</span>
+              <Button variant="ghost" size="sm" leftIcon={<UserMinus size={15} />} onClick={() => remove(c)}>
+                Отстрани
+              </Button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="member-section-title">Достапни клиенти ({nonMembers.length})</div>
+      <div className="member-list">
+        {nonMembers.map((c) => (
+          <div key={c.id} className="member-row">
+            <Avatar name={nameOf(c)} url={c.avatar_url} />
+            <span className="member-row__name">{nameOf(c)}</span>
+            <Button variant="secondary" size="sm" leftIcon={<UserPlus size={15} />} onClick={() => add(c)}>
+              Додади
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/* -------------------------- Groups tab -------------------------- */
+
+const GroupsTab = () => {
+  const { groups, loading, createGroup, deleteGroup, fetchMembers, addMember, removeMember } = useGroups();
+  const { clients } = useClients();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [desc, setDesc] = useState('');
+  const [active, setActive] = useState<CoachGroup | null>(null);
+
+  const submitCreate = async () => {
+    if (!name.trim()) return;
+    const res = await createGroup(name, desc);
+    if (res.success) {
+      setName('');
+      setDesc('');
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="page" style={{ gap: 'var(--space-lg)' }}>
+      <div className="u-row u-between">
+        <p className="u-muted">Организирај клиенти во групи за насочени објави.</p>
+        <Button leftIcon={<Plus size={16} />} onClick={() => setCreating(true)}>
+          Нова група
+        </Button>
+      </div>
+
+      {loading ? (
+        <Spinner center label="Вчитување групи" />
+      ) : groups.length === 0 ? (
+        <EmptyState icon={<Users size={28} />} title="Нема групи" description="Создади група за да групираш клиенти." />
+      ) : (
+        <div className="group-grid">
+          {groups.map((g) => (
+            <div key={g.id} className="group-card">
+              <span className="group-card__name">{g.name}</span>
+              <span className="group-card__desc">{g.description || 'Без опис.'}</span>
+              <div className="group-card__foot">
+                <Badge tone="primary">{g.member_count} членови</Badge>
+                <div className="u-row u-gap-xs">
+                  <Button variant="secondary" size="sm" leftIcon={<Users size={15} />} onClick={() => setActive(g)}>
+                    Членови
+                  </Button>
+                  <Button variant="ghost" size="sm" leftIcon={<Trash2 size={15} />} onClick={() => deleteGroup(g.id)} aria-label="Избриши група" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="Нова група"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCreating(false)}>Откажи</Button>
+            <Button onClick={submitCreate} disabled={!name.trim()}>Создади</Button>
+          </>
+        }
+      >
+        <div className="composer-fields">
+          <Field label="Име на групата" value={name} onChange={(e) => setName(e.target.value)} placeholder="пр. Почетници" />
+          <Field label="Опис (опционално)" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Кратко за групата" />
+        </div>
+      </Modal>
+
+      <Modal open={Boolean(active)} onClose={() => setActive(null)} title={active ? `Членови · ${active.name}` : ''}>
+        {active && (
+          <MemberManager
+            group={active}
+            clients={clients}
+            fetchMembers={fetchMembers}
+            addMember={addMember}
+            removeMember={removeMember}
+          />
+        )}
+      </Modal>
+    </div>
+  );
+};
+
+/* ----------------------------- Page ----------------------------- */
+
+const FeedPage = () => {
+  const [tab, setTab] = useState<'feed' | 'groups'>('feed');
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <h1 className="u-page-title">Феед</h1>
+        <p className="u-muted">Објави за клиентите и управување со групи.</p>
+      </div>
+
+      <div className="tabs">
+        <button className={`tabs__btn ${tab === 'feed' ? 'is-active' : ''}`} onClick={() => setTab('feed')}>
+          Феед
+        </button>
+        <button className={`tabs__btn ${tab === 'groups' ? 'is-active' : ''}`} onClick={() => setTab('groups')}>
+          Групи
+        </button>
+      </div>
+
+      {tab === 'feed' ? <FeedTab /> : <GroupsTab />}
+    </div>
+  );
+};
+
+export default FeedPage;

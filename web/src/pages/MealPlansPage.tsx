@@ -1,0 +1,1075 @@
+/**
+ * MealPlansPage — meal-plan library + full-week builder.
+ *
+ * Left: plan list (create / duplicate / rename / delete / select).
+ * Right: for the selected plan, a 7-weekday (Пон–Нед) × 4-slot
+ * (појадок/ручек/ужина/вечера) grid. Each cell lists its meals with inline
+ * add (food-search combobox over `foods` with grams → auto macros, OR manual
+ * name+calories+macros) and inline edit/delete — no modal-per-item friction.
+ * Toolbar: copy-day, copy-to-all, duplicate plan, assign-to-clients.
+ *
+ * Weekday convention: 0 = Monday. Decimal comma tolerated in numeric inputs.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  CopyPlus,
+  GripVertical,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+  Utensils,
+  X,
+} from 'lucide-react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import type { PostgrestError } from '@supabase/supabase-js';
+import { supabase } from '../services/supabase';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Modal,
+  Spinner,
+} from '../components/ui';
+import {
+  DAYS_FULL_MK,
+  DAYS_SHORT_MK,
+  MEAL_SLOTS,
+  WEEKDAYS,
+  useMealPlanBuilder,
+  type AddItemInput,
+  type MealPlanItem,
+  type MealSlot,
+} from '../lib/mealPlans';
+import {
+  listFoods,
+  searchFoods,
+  createFood,
+  updateFood,
+  type Food,
+  type FoodInput,
+} from '../lib/foods';
+import { useAuth } from '../contexts/AuthContext';
+import './MealPlansPage.css';
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const num = (v: string) => Number(v.trim().replace(',', '.'));
+
+type ClientRow = { id: string; full_name: string | null; username: string };
+
+// --------------------- Drag & drop id helpers ---------------------
+
+const cellDropId = (weekday: number, slot: MealSlot) => `cell::${weekday}::${slot}`;
+
+interface CellDropData {
+  weekday: number;
+  slot: MealSlot;
+}
+
+// --------------------- Draggable food row (sidebar) ---------------------
+
+function DraggableFood({ food, onEdit }: { food: Food; onEdit: (f: Food) => void }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `food::${food.id}`,
+    data: { food },
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`mp-food${isDragging ? ' mp-food--dragging' : ''}`}
+      title="Влечи во ќелија · клик за измена"
+      onClick={() => onEdit(food)}
+      {...listeners}
+      {...attributes}
+    >
+      <GripVertical size={13} className="mp-food__grip" />
+      <div className="mp-food__body">
+        <div className="mp-food__name">{food.name_mk}</div>
+        <div className="mp-food__meta">{food.kcal_per_100} кал/100г</div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------- Foods sidebar ---------------------
+
+const EMPTY_FOOD: FoodInput = {
+  name_mk: '',
+  category: 'друго',
+  kcal_per_100: 0,
+  protein_per_100: 0,
+  carbs_per_100: 0,
+  fat_per_100: 0,
+};
+
+function FoodsSidebar() {
+  const { session } = useAuth();
+  const [query, setQuery] = useState('');
+  const [all, setAll] = useState<Food[]>([]);
+  const [results, setResults] = useState<Food[]>([]);
+  const [searching, setSearching] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // add / edit food form
+  const [addOpen, setAddOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<{ name: string; kcal: string; p: string; c: string; f: string }>(
+    { name: '', kcal: '', p: '', c: '', f: '' },
+  );
+  const [savingFood, setSavingFood] = useState(false);
+
+  const openAdd = () => {
+    setEditingId(null);
+    setForm({ name: '', kcal: '', p: '', c: '', f: '' });
+    setAddOpen(true);
+  };
+
+  const openEdit = (food: Food) => {
+    setEditingId(food.id);
+    setForm({
+      name: food.name_mk,
+      kcal: String(food.kcal_per_100),
+      p: String(food.protein_per_100),
+      c: String(food.carbs_per_100),
+      f: String(food.fat_per_100),
+    });
+    setAddOpen(true);
+  };
+
+  const submitFood = async () => {
+    const name = form.name.trim();
+    if (!name || !session?.user?.id) return;
+    setSavingFood(true);
+    const input: FoodInput = {
+      ...EMPTY_FOOD,
+      name_mk: name,
+      kcal_per_100: Math.round(num(form.kcal) || 0),
+      protein_per_100: round1(num(form.p) || 0),
+      carbs_per_100: round1(num(form.c) || 0),
+      fat_per_100: round1(num(form.f) || 0),
+    };
+    if (editingId) {
+      const res = await updateFood(editingId, input);
+      setSavingFood(false);
+      if (res.success) {
+        setAll((prev) =>
+          prev.map((food) => (food.id === editingId ? { ...food, ...input } : food)),
+        );
+        setAddOpen(false);
+      } else {
+        window.alert(res.error ?? 'Не успеа измената.');
+      }
+      return;
+    }
+    const res = await createFood(input, session.user.id);
+    setSavingFood(false);
+    if (res.success && res.food) {
+      setAll((prev) => [res.food as Food, ...prev]);
+      setAddOpen(false);
+    } else {
+      window.alert(res.error ?? 'Не успеа додавањето.');
+    }
+  };
+
+  useEffect(() => {
+    void listFoods().then(setAll);
+  }, []);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const runSearch = (q: string) => {
+    setQuery(q);
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    timer.current = setTimeout(async () => {
+      const rows = await searchFoods(q);
+      setResults(rows);
+      setSearching(false);
+    }, 250);
+  };
+
+  const searchMode = query.trim().length >= 2;
+  const list = searchMode ? results : all;
+
+  return (
+    <aside className="mp-foods">
+      <div className="mp-foods__head">
+        <div className="mp-foods__title">Храна</div>
+        <div className="mp-foods__hint">Влечи во ќелија</div>
+      </div>
+      <div className="mp-foods__search">
+        <Search size={14} className="mp-foods__searchicon" />
+        <Input
+          value={query}
+          onChange={(e) => runSearch(e.target.value)}
+          placeholder="Пребарај храна…"
+        />
+      </div>
+      <div className="mp-foods__list">
+        {searchMode && searching && <div className="mp-foods__empty">Пребарување…</div>}
+        {searchMode && !searching && list.length === 0 && (
+          <button
+            type="button"
+            className="mp-foods__addmissing"
+            onClick={() => {
+              openAdd();
+              setForm({ name: query.trim(), kcal: '', p: '', c: '', f: '' });
+            }}
+          >
+            <Plus size={14} /> Додади „{query.trim()}“
+          </button>
+        )}
+        {!searchMode && list.length === 0 && (
+          <div className="mp-foods__empty">Нема внесена храна.</div>
+        )}
+        {list.map((f) => (
+          <DraggableFood key={f.id} food={f} onEdit={openEdit} />
+        ))}
+      </div>
+
+      <button type="button" className="mp-foods__addbtn" onClick={openAdd}>
+        <Plus size={15} /> Нова храна
+      </button>
+
+      <Modal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title={editingId ? 'Измени храна (на 100 г)' : 'Нова храна (на 100 г)'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAddOpen(false)}>
+              Откажи
+            </Button>
+            <Button onClick={submitFood} disabled={!form.name.trim() || savingFood}>
+              {savingFood ? 'Се зачувува…' : 'Зачувај'}
+            </Button>
+          </>
+        }
+      >
+        <div className="mp-foodform">
+          <label className="mp-field">
+            <span className="mp-field__label">Име на храна</span>
+            <Input
+              placeholder="пр. Пилешки гради"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </label>
+          <p className="mp-foodform__hint">Вредности на 100 г</p>
+          <div className="mp-foodform__row">
+            <label className="mp-field">
+              <span className="mp-field__label">Калории (кал)</span>
+              <Input
+                inputMode="decimal"
+                placeholder="0"
+                value={form.kcal}
+                onChange={(e) => setForm({ ...form, kcal: e.target.value })}
+              />
+            </label>
+            <label className="mp-field">
+              <span className="mp-field__label">Протеини (г)</span>
+              <Input
+                inputMode="decimal"
+                placeholder="0"
+                value={form.p}
+                onChange={(e) => setForm({ ...form, p: e.target.value })}
+              />
+            </label>
+            <label className="mp-field">
+              <span className="mp-field__label">Јаглехидрати (г)</span>
+              <Input
+                inputMode="decimal"
+                placeholder="0"
+                value={form.c}
+                onChange={(e) => setForm({ ...form, c: e.target.value })}
+              />
+            </label>
+            <label className="mp-field">
+              <span className="mp-field__label">Масти (г)</span>
+              <Input
+                inputMode="decimal"
+                placeholder="0"
+                value={form.f}
+                onChange={(e) => setForm({ ...form, f: e.target.value })}
+              />
+            </label>
+          </div>
+        </div>
+      </Modal>
+    </aside>
+  );
+}
+
+// --------------------- Droppable grid cell ---------------------
+
+function DroppableCell({
+  weekday,
+  slot,
+  children,
+}: {
+  weekday: number;
+  slot: MealSlot;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: cellDropId(weekday, slot),
+    data: { weekday, slot } satisfies CellDropData,
+  });
+  return (
+    <div ref={setNodeRef} className={`mp-cell${isOver ? ' mp-cell--over' : ''}`}>
+      {children}
+    </div>
+  );
+}
+
+// --------------------- Inline add / edit editor ---------------------
+
+interface EditorProps {
+  planId: string;
+  weekday: number;
+  slot: MealSlot;
+  editItem: MealPlanItem | null;
+  onAdd: (input: AddItemInput) => Promise<{ success: boolean; error?: string }>;
+  onUpdate: (id: string, patch: Partial<MealPlanItem>) => Promise<{ success: boolean; error?: string }>;
+  onClose: () => void;
+}
+
+function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose }: EditorProps) {
+  const [mode, setMode] = useState<'search' | 'manual'>(editItem ? 'manual' : 'search');
+
+  // manual fields
+  const [name, setName] = useState(editItem?.name ?? '');
+  const [calories, setCalories] = useState(editItem ? String(editItem.calories) : '');
+  const [protein, setProtein] = useState(editItem?.protein_g != null ? String(editItem.protein_g) : '');
+  const [carbs, setCarbs] = useState(editItem?.carbs_g != null ? String(editItem.carbs_g) : '');
+  const [fat, setFat] = useState(editItem?.fat_g != null ? String(editItem.fat_g) : '');
+  const [notes, setNotes] = useState(editItem?.notes ?? '');
+
+  // food search
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Food[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [food, setFood] = useState<Food | null>(null);
+  const [grams, setGrams] = useState('100');
+
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const runSearch = (q: string) => {
+    setQuery(q);
+    setFood(null);
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) {
+      setResults([]);
+      return;
+    }
+    setSearching(true);
+    timer.current = setTimeout(async () => {
+      const rows = await searchFoods(q);
+      setResults(rows);
+      setSearching(false);
+    }, 250);
+  };
+
+  const gramsN = num(grams);
+  const validGrams = grams.trim() !== '' && Number.isFinite(gramsN) && gramsN > 0;
+  const computed =
+    food && validGrams
+      ? {
+          kcal: Math.round((food.kcal_per_100 * gramsN) / 100),
+          protein: round1((food.protein_per_100 * gramsN) / 100),
+          carbs: round1((food.carbs_per_100 * gramsN) / 100),
+          fat: round1((food.fat_per_100 * gramsN) / 100),
+        }
+      : null;
+
+  const clearManual = () => {
+    setName('');
+    setCalories('');
+    setProtein('');
+    setCarbs('');
+    setFat('');
+    setNotes('');
+    setError(null);
+  };
+  const clearFood = () => {
+    setQuery('');
+    setResults([]);
+    setFood(null);
+    setGrams('100');
+    setError(null);
+  };
+
+  const parseMacro = (v: string): number | null | undefined => {
+    if (!v.trim()) return undefined;
+    const n = num(v);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+
+  const submitManual = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return setError('Внесете име на оброкот.');
+    const hasCal = calories.trim() !== '';
+    const calN = num(calories);
+    if (hasCal && (!Number.isFinite(calN) || calN < 0)) return setError('Важечки калории.');
+    const p = parseMacro(protein);
+    const c = parseMacro(carbs);
+    const f = parseMacro(fat);
+    if (p === null || c === null || f === null) return setError('Важечки грамови за макроата.');
+
+    setError(null);
+    setSaving(true);
+    const payload = {
+      name: trimmed,
+      calories: hasCal ? Math.round(calN) : 0,
+      protein_g: p ?? null,
+      carbs_g: c ?? null,
+      fat_g: f ?? null,
+      notes: notes.trim() || null,
+    };
+    const res = editItem
+      ? await onUpdate(editItem.id, payload)
+      : await onAdd({ plan_id: planId, weekday, slot, ...payload });
+    setSaving(false);
+    if (!res.success) return setError(res.error ?? 'Неуспешно зачувување.');
+    if (editItem) onClose();
+    else clearManual();
+  };
+
+  const submitFood = async () => {
+    if (!food || !computed) return setError('Изберете храна и важечки грамови.');
+    setError(null);
+    setSaving(true);
+    const payload = {
+      name: `${food.name_mk} ${grams.trim()} г`,
+      calories: computed.kcal,
+      protein_g: computed.protein,
+      carbs_g: computed.carbs,
+      fat_g: computed.fat,
+    };
+    const res = editItem
+      ? await onUpdate(editItem.id, payload)
+      : await onAdd({ plan_id: planId, weekday, slot, ...payload });
+    setSaving(false);
+    if (!res.success) return setError(res.error ?? 'Неуспешно зачувување.');
+    if (editItem) onClose();
+    else clearFood();
+  };
+
+  return (
+    <div className="mp-add">
+      {!editItem && (
+        <div className="mp-add__seg">
+          <button
+            type="button"
+            className={`mp-add__segbtn${mode === 'search' ? ' mp-add__segbtn--on' : ''}`}
+            onClick={() => setMode('search')}
+          >
+            Пребарај
+          </button>
+          <button
+            type="button"
+            className={`mp-add__segbtn${mode === 'manual' ? ' mp-add__segbtn--on' : ''}`}
+            onClick={() => setMode('manual')}
+          >
+            Рачно
+          </button>
+        </div>
+      )}
+
+      {mode === 'manual' ? (
+        <>
+          <label className="mp-field">
+            <span className="mp-field__label">Име на оброк</span>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="пр. Утрински оброк" />
+          </label>
+          <label className="mp-field">
+            <span className="mp-field__label">Калории (кал)</span>
+            <Input
+              value={calories}
+              inputMode="decimal"
+              onChange={(e) => setCalories(e.target.value)}
+              placeholder="незадолжително"
+            />
+          </label>
+          <div className="mp-add__macros">
+            <label className="mp-field">
+              <span className="mp-field__label">Протеини (г)</span>
+              <Input value={protein} inputMode="decimal" onChange={(e) => setProtein(e.target.value)} placeholder="0" />
+            </label>
+            <label className="mp-field">
+              <span className="mp-field__label">Јаглехидрати (г)</span>
+              <Input value={carbs} inputMode="decimal" onChange={(e) => setCarbs(e.target.value)} placeholder="0" />
+            </label>
+            <label className="mp-field">
+              <span className="mp-field__label">Масти (г)</span>
+              <Input value={fat} inputMode="decimal" onChange={(e) => setFat(e.target.value)} placeholder="0" />
+            </label>
+          </div>
+          <label className="mp-field">
+            <span className="mp-field__label">Белешка</span>
+            <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="незадолжително" />
+          </label>
+        </>
+      ) : (
+        <>
+          {food ? (
+            <div className="u-row u-between u-gap-sm">
+              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{food.name_mk}</span>
+              <button type="button" className="mp-iconbtn" title="Промени" onClick={clearFood}>
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <>
+              <Input value={query} onChange={(e) => runSearch(e.target.value)} placeholder="Пребарај храна…" />
+              {query.trim().length >= 2 && (
+                <div className="mp-add__results">
+                  {searching && <div className="mp-add__result">Пребарување…</div>}
+                  {!searching && results.length === 0 && (
+                    <div className="mp-add__result">Нема резултати.</div>
+                  )}
+                  {results.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className="mp-add__result"
+                      onClick={() => {
+                        setFood(f);
+                        setGrams('100');
+                      }}
+                    >
+                      {f.name_mk} <small>{f.kcal_per_100} кал/100г</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {food && (
+            <>
+              <Input value={grams} inputMode="decimal" onChange={(e) => setGrams(e.target.value)} placeholder="Грами" />
+              {computed ? (
+                <div className="mp-add__computed">
+                  {computed.kcal} кал · П {computed.protein} · Ј {computed.carbs} · М {computed.fat}
+                </div>
+              ) : (
+                <div className="mp-add__err">Внесете важечки грамови.</div>
+              )}
+            </>
+          )}
+        </>
+      )}
+
+      {error && <div className="mp-add__err">{error}</div>}
+
+      <div className="mp-add__row">
+        <Button
+          size="sm"
+          block
+          disabled={saving || (mode === 'search' && !editItem && (!food || !computed))}
+          onClick={mode === 'search' ? submitFood : submitManual}
+        >
+          {editItem ? 'Зачувај' : 'Додади'}
+        </Button>
+        <Button size="sm" variant="secondary" onClick={onClose}>
+          {editItem ? 'Откажи' : 'Готово'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------- Page -----------------------------
+
+const MealPlansPage = () => {
+  const {
+    plans,
+    itemsFor,
+    loading,
+    createPlan,
+    renamePlan,
+    deletePlan,
+    duplicatePlan,
+    addItem,
+    updateItem,
+    deleteItem,
+    copyDay,
+    copyDayToAll,
+    assignToClients,
+  } = useMealPlanBuilder();
+
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [newPlanName, setNewPlanName] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  // one open editor at a time
+  const [editor, setEditor] = useState<{
+    weekday: number;
+    slot: MealSlot;
+    itemId: string | null;
+  } | null>(null);
+
+  // copy-day controls
+  const [copyFrom, setCopyFrom] = useState(0);
+  const [copyTo, setCopyTo] = useState(1);
+
+  // assign modal
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [clients, setClients] = useState<ClientRow[]>([]);
+  const [clientsLoading, setClientsLoading] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [assigning, setAssigning] = useState(false);
+
+  // drag & drop
+  const [dragFood, setDragFood] = useState<Food | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+  );
+
+  const selectedPlan = useMemo(
+    () => plans.find((p) => p.id === selectedPlanId) ?? null,
+    [plans, selectedPlanId],
+  );
+
+  // keep a valid selection
+  useEffect(() => {
+    if (selectedPlanId && plans.some((p) => p.id === selectedPlanId)) return;
+    setSelectedPlanId(plans[0]?.id ?? null);
+  }, [plans, selectedPlanId]);
+
+  const planItems = selectedPlan ? itemsFor(selectedPlan.id) : [];
+
+  const cellItems = useCallback(
+    (weekday: number, slot: MealSlot) =>
+      planItems
+        .filter((i) => i.weekday === weekday && i.slot === slot)
+        .sort((a, b) => a.sort_order - b.sort_order),
+    [planItems],
+  );
+
+  const dayTotal = (weekday: number) =>
+    planItems.filter((i) => i.weekday === weekday).reduce((s, i) => s + (i.calories || 0), 0);
+
+  const handleCreate = async () => {
+    const name = newPlanName.trim();
+    if (!name) return;
+    setCreating(true);
+    const res = await createPlan(name);
+    setCreating(false);
+    if (res.success) setNewPlanName('');
+    else window.alert(res.error ?? 'Не успеа креирањето.');
+  };
+
+  const handleRename = async (id: string, current: string) => {
+    const next = window.prompt('Ново име на планот:', current);
+    if (next == null || !next.trim() || next.trim() === current) return;
+    const res = await renamePlan(id, next);
+    if (!res.success) window.alert(res.error ?? 'Не успеа преименувањето.');
+  };
+
+  const handleDeletePlan = async (id: string, name: string) => {
+    if (!window.confirm(`Избриши го планот „${name}“ и сите негови оброци?`)) return;
+    const res = await deletePlan(id);
+    if (!res.success) return window.alert(res.error ?? 'Не успеа бришењето.');
+    if (selectedPlanId === id) setSelectedPlanId(null);
+  };
+
+  const handleDuplicate = async (id: string) => {
+    const res = await duplicatePlan(id);
+    if (res.success && res.planId) setSelectedPlanId(res.planId);
+    else window.alert(res.error ?? 'Не успеа копирањето.');
+  };
+
+  const handleCopyDay = async () => {
+    if (!selectedPlan) return;
+    if (copyFrom === copyTo) return window.alert('Изворот и целта се исти.');
+    if (
+      !window.confirm(
+        `Копирај ги оброците од ${DAYS_FULL_MK[copyFrom]} во ${DAYS_FULL_MK[copyTo]}? Постоечките во целниот ден ќе бидат заменети.`,
+      )
+    )
+      return;
+    const res = await copyDay(selectedPlan.id, copyFrom, copyTo);
+    if (!res.success) window.alert(res.error ?? 'Не успеа копирањето.');
+  };
+
+  const handleCopyToAll = async () => {
+    if (!selectedPlan) return;
+    if (
+      !window.confirm(
+        `Примени ги оброците од ${DAYS_FULL_MK[copyFrom]} на сите останати денови? Постоечките ќе бидат заменети.`,
+      )
+    )
+      return;
+    const res = await copyDayToAll(selectedPlan.id, copyFrom);
+    if (!res.success) window.alert(res.error ?? 'Не успеа копирањето.');
+  };
+
+  const handleDeleteItem = async (item: MealPlanItem) => {
+    if (!window.confirm('Избриши го оброкот?')) return;
+    const res = await deleteItem(item.id);
+    if (!res.success) window.alert(res.error ?? 'Не успеа бришењето.');
+  };
+
+  const handleDragStart = (e: DragStartEvent) => {
+    const food = e.active.data.current?.food as Food | undefined;
+    setDragFood(food ?? null);
+  };
+
+  const handleDragEnd = async (e: DragEndEvent) => {
+    setDragFood(null);
+    const { active, over } = e;
+    if (!over || !selectedPlan) return;
+    const food = active.data.current?.food as Food | undefined;
+    const cell = over.data.current as CellDropData | undefined;
+    if (!food || !cell) return;
+    // Drop = add the food at a default 100 g (per-100 macros used as-is).
+    const res = await addItem({
+      plan_id: selectedPlan.id,
+      weekday: cell.weekday,
+      slot: cell.slot,
+      name: `${food.name_mk} 100 г`,
+      calories: Math.round(food.kcal_per_100),
+      protein_g: food.protein_per_100,
+      carbs_g: food.carbs_per_100,
+      fat_g: food.fat_per_100,
+    });
+    if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+  };
+
+  const openAssign = async () => {
+    if (!selectedPlan) return;
+    setChecked([]);
+    setAssignOpen(true);
+    setClientsLoading(true);
+    const { data, error } = (await supabase
+      .from('profiles')
+      .select('id, full_name, username')
+      .eq('is_trainer', false)
+      .order('full_name')) as { data: ClientRow[] | null; error: PostgrestError | null };
+    setClientsLoading(false);
+    if (error) return window.alert('Не успеа вчитувањето на клиентите.');
+    setClients(data ?? []);
+  };
+
+  const handleAssign = async () => {
+    if (!selectedPlan || checked.length === 0) return;
+    setAssigning(true);
+    const res = await assignToClients(selectedPlan.id, checked);
+    setAssigning(false);
+    if (res.success) {
+      setAssignOpen(false);
+      window.alert(`Планот е доделен на ${res.assigned} клиенти.`);
+    } else {
+      window.alert(res.error ?? 'Не успеа доделувањето.');
+    }
+  };
+
+  // Render one week table for a subset of weekdays (we split Пон–Нед into two
+  // stacked tables so the whole week fits without shrinking cells or scrolling).
+  const renderWeekGrid = (days: number[]) => {
+    if (!selectedPlan) return null;
+    return (
+      <div
+        className="mp-grid"
+        style={{ gridTemplateColumns: `108px repeat(${days.length}, minmax(0, 1fr))` }}
+      >
+        <div className="mp-head mp-head__corner" />
+        {days.map((w) => (
+          <div key={w} className="mp-head">
+            <div className="mp-head__day">{DAYS_SHORT_MK[w]}</div>
+            <div className="mp-head__kcal">{dayTotal(w)} кал</div>
+          </div>
+        ))}
+
+        {MEAL_SLOTS.map((slot) => (
+          <div key={slot} style={{ display: 'contents' }}>
+            <div className="mp-cell mp-slotlabel">{slot}</div>
+            {days.map((w) => {
+              const items = cellItems(w, slot);
+              return (
+                <DroppableCell key={`${slot}-${w}`} weekday={w} slot={slot}>
+                  {items.map((item) => (
+                    <div
+                      key={item.id}
+                      className="mp-item"
+                      role="button"
+                      tabIndex={0}
+                      title="Кликни за измена"
+                      onClick={() => setEditor({ weekday: w, slot, itemId: item.id })}
+                    >
+                      <button
+                        type="button"
+                        className="mp-item__del"
+                        title="Избриши"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteItem(item);
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                      <div className="mp-item__name">{item.name}</div>
+                      <div className="mp-item__kcal">{item.calories} кал</div>
+                    </div>
+                  ))}
+                </DroppableCell>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="page mp-page">
+      <DndContext
+        sensors={sensors}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setDragFood(null)}
+      >
+      <div className="mp-layout">
+        {/* plan list */}
+        <Card title="Планови" flush>
+          <div className="mp-plist">
+            {loading ? (
+              <Spinner center label="Вчитување…" />
+            ) : plans.length === 0 ? (
+              <EmptyState
+                icon={<Utensils size={22} />}
+                title="Нема планови"
+                description="Креирај го првиот план подолу."
+              />
+            ) : (
+              plans.map((p) => (
+                <div
+                  key={p.id}
+                  className={`mp-prow${p.id === selectedPlanId ? ' mp-prow--active' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="mp-prow__body"
+                    onClick={() => setSelectedPlanId(p.id)}
+                  >
+                    <div className="mp-prow__name">{p.name}</div>
+                    <div className="mp-prow__meta">{itemsFor(p.id).length} оброци</div>
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="mp-newplan">
+            <Input
+              value={newPlanName}
+              onChange={(e) => setNewPlanName(e.target.value)}
+              placeholder="Име на нов план"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCreate();
+              }}
+            />
+            <Button onClick={handleCreate} disabled={creating || !newPlanName.trim()}>
+              Нов
+            </Button>
+          </div>
+        </Card>
+
+        {/* week grid */}
+        <div className="u-col u-gap-lg">
+          {!selectedPlan ? (
+            <Card>
+              <EmptyState
+                icon={<Utensils size={22} />}
+                title="Избери план"
+                description="Избери план лево за да ја градиш неделата."
+              />
+            </Card>
+          ) : (
+            <>
+              <div className="mp-toolbar">
+                <div className="mp-toolbar__group">
+                  <span className="mp-toolbar__label">Копирај од</span>
+                  <select
+                    className="mp-select"
+                    value={copyFrom}
+                    onChange={(e) => setCopyFrom(Number(e.target.value))}
+                  >
+                    {WEEKDAYS.map((w) => (
+                      <option key={w} value={w}>
+                        {DAYS_FULL_MK[w]}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mp-toolbar__label">во</span>
+                  <select
+                    className="mp-select"
+                    value={copyTo}
+                    onChange={(e) => setCopyTo(Number(e.target.value))}
+                  >
+                    {WEEKDAYS.map((w) => (
+                      <option key={w} value={w}>
+                        {DAYS_FULL_MK[w]}
+                      </option>
+                    ))}
+                  </select>
+                  <Button variant="secondary" size="sm" onClick={handleCopyDay}>
+                    Копирај ден
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={handleCopyToAll}>
+                    На сите денови
+                  </Button>
+                </div>
+                <div className="mp-toolbar__group u-grow" style={{ justifyContent: 'flex-end' }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Pencil size={15} />}
+                    onClick={() => handleRename(selectedPlan.id, selectedPlan.name)}
+                  >
+                    Преименувај
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Trash2 size={15} />}
+                    onClick={() => handleDeletePlan(selectedPlan.id, selectedPlan.name)}
+                  >
+                    Избриши
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<CopyPlus size={15} />}
+                    onClick={() => handleDuplicate(selectedPlan.id)}
+                  >
+                    Дуплирај план
+                  </Button>
+                  <Button size="sm" leftIcon={<Users size={15} />} onClick={openAssign}>
+                    Додели на клиенти
+                  </Button>
+                </div>
+              </div>
+
+              <div className="mp-weeks">
+                {renderWeekGrid(WEEKDAYS)}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {selectedPlan && <FoodsSidebar />}
+
+      <DragOverlay dropAnimation={null}>
+        {dragFood ? (
+          <div className="mp-food mp-food--overlay">
+            <GripVertical size={13} className="mp-food__grip" />
+            <div className="mp-food__body">
+              <div className="mp-food__name">{dragFood.name_mk}</div>
+              <div className="mp-food__meta">{dragFood.kcal_per_100} кал/100г</div>
+            </div>
+          </div>
+        ) : null}
+      </DragOverlay>
+      </DndContext>
+
+      {/* assign modal */}
+      <Modal
+        open={assignOpen}
+        onClose={() => setAssignOpen(false)}
+        title="Додели на клиенти"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAssignOpen(false)}>
+              Откажи
+            </Button>
+            <Button onClick={handleAssign} disabled={assigning || checked.length === 0}>
+              {assigning ? 'Се доделува…' : `Додели${checked.length ? ` (${checked.length})` : ''}`}
+            </Button>
+          </>
+        }
+      >
+        {selectedPlan && (
+          <p className="u-muted" style={{ marginBottom: 'var(--space-md)' }}>
+            Изберете клиенти за „{selectedPlan.name}“. Претходниот активен план на секој клиент ќе
+            се деактивира.
+          </p>
+        )}
+        {clientsLoading ? (
+          <Spinner center label="Вчитување…" />
+        ) : clients.length === 0 ? (
+          <p className="u-muted">Нема клиенти.</p>
+        ) : (
+          <div className="mp-clientlist">
+            {clients.map((c) => {
+              const label = c.full_name?.trim() || `@${c.username}`;
+              const on = checked.includes(c.id);
+              return (
+                <label key={c.id} className="mp-client">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      setChecked((prev) =>
+                        prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id],
+                      )
+                    }
+                  />
+                  <span className="mp-client__name">{label}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
+
+      {/* meal edit popup — opens when a meal card is clicked */}
+      {selectedPlan && editor && editor.itemId && (() => {
+        const editItem = planItems.find((i) => i.id === editor.itemId);
+        if (!editItem) return null;
+        return (
+          <Modal open onClose={() => setEditor(null)} title="Измени оброк">
+            <MealEditor
+              planId={selectedPlan.id}
+              weekday={editor.weekday}
+              slot={editor.slot}
+              editItem={editItem}
+              onAdd={addItem}
+              onUpdate={updateItem}
+              onClose={() => setEditor(null)}
+            />
+          </Modal>
+        );
+      })()}
+    </div>
+  );
+};
+
+export default MealPlansPage;

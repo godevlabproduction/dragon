@@ -1,0 +1,424 @@
+/**
+ * programs.ts — data layer for the Programs builder.
+ *
+ * CRUD over `programs`, `workouts` (per program) and `workout_exercises`
+ * (per workout). Mirrors the exact operations the mobile ProgramBuilder /
+ * ProgramDetail screens run; trainer RLS already gates every write.
+ *
+ * Plain async functions (not a hook) so the master-detail page can own its
+ * own selection + loading state. Each mutation returns { success, error? }.
+ */
+
+import { supabase } from '../services/supabase';
+
+export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
+
+export interface Exercise {
+  id: string;
+  name_en: string;
+  name_mk: string;
+  description_mk: string | null;
+  muscle_groups: string[];
+  difficulty: Difficulty;
+  is_starter_exercise: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface Program {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_weeks: number;
+  days_per_week: number;
+  difficulty: Difficulty;
+  is_starter: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface Workout {
+  id: string;
+  program_id: string | null;
+  name: string;
+  description: string | null;
+  estimated_duration_minutes: number | null;
+  /** 1 = Monday … 7 = Sunday. Null for legacy/un-scheduled workouts. */
+  day_number: number | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface WorkoutExercise {
+  id: string;
+  workout_id: string;
+  exercise_id: string;
+  order_index: number;
+  sets: number;
+  reps: string;
+  rest_seconds: number;
+  notes: string | null;
+  exercise?: Exercise | null;
+}
+
+export interface WorkoutWithExercises extends Workout {
+  workout_exercises: WorkoutExercise[];
+}
+
+interface MutationResult {
+  success: boolean;
+  error?: string;
+}
+
+// ------------------------------ Weekdays ------------------------------
+
+/** day_number 1..7 → Macedonian weekday label. */
+export const PROGRAM_DAYS: { day: number; full: string; short: string }[] = [
+  { day: 1, full: 'Понеделник', short: 'Пон' },
+  { day: 2, full: 'Вторник', short: 'Вто' },
+  { day: 3, full: 'Среда', short: 'Сре' },
+  { day: 4, full: 'Четврток', short: 'Чет' },
+  { day: 5, full: 'Петок', short: 'Пет' },
+  { day: 6, full: 'Сабота', short: 'Саб' },
+  { day: 7, full: 'Недела', short: 'Нед' },
+];
+export const dayLabel = (day: number) =>
+  PROGRAM_DAYS.find((d) => d.day === day)?.full ?? `Ден ${day}`;
+
+// ------------------------------ Programs ------------------------------
+
+export async function listPrograms(): Promise<Program[]> {
+  const { data } = await supabase
+    .from('programs')
+    .select('*')
+    .order('created_at', { ascending: false });
+  return (data ?? []) as Program[];
+}
+
+export interface NewProgramInput {
+  name: string;
+  description?: string | null;
+  duration_weeks: number;
+  days_per_week: number;
+  difficulty: Difficulty;
+  is_starter: boolean;
+}
+
+export async function createProgram(
+  input: NewProgramInput,
+  createdBy: string,
+): Promise<MutationResult & { program?: Program }> {
+  const { data, error } = await supabase
+    .from('programs')
+    .insert({
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+      duration_weeks: input.duration_weeks,
+      days_per_week: input.days_per_week,
+      difficulty: input.difficulty,
+      is_starter: input.is_starter,
+      created_by: createdBy,
+    })
+    .select()
+    .single();
+  if (error) return { success: false, error: error.message };
+  return { success: true, program: data as Program };
+}
+
+export async function updateProgram(
+  id: string,
+  patch: Partial<NewProgramInput>,
+): Promise<MutationResult> {
+  const next: Record<string, unknown> = { ...patch };
+  if (typeof patch.name === 'string') next.name = patch.name.trim();
+  if ('description' in patch) next.description = patch.description?.toString().trim() || null;
+  const { error } = await supabase.from('programs').update(next).eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+export async function deleteProgram(id: string): Promise<MutationResult> {
+  const { error } = await supabase.from('programs').delete().eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+/**
+ * Deep-copy a program with all its workouts and their exercises into a new
+ * program owned by `createdBy`. Preserves day_number and exercise ordering.
+ */
+export async function duplicateProgram(
+  programId: string,
+  createdBy: string,
+  name?: string,
+): Promise<MutationResult & { program?: Program }> {
+  const { data: source, error: srcErr } = await supabase
+    .from('programs')
+    .select('*')
+    .eq('id', programId)
+    .single();
+  if (srcErr || !source) {
+    return { success: false, error: srcErr?.message ?? 'Програмата не е пронајдена.' };
+  }
+  const src = source as Program;
+  const { data: created, error: createErr } = await supabase
+    .from('programs')
+    .insert({
+      name: (name?.trim() || `${src.name} (копија)`).slice(0, 200),
+      description: src.description,
+      duration_weeks: src.duration_weeks,
+      days_per_week: src.days_per_week,
+      difficulty: src.difficulty,
+      is_starter: false,
+      created_by: createdBy,
+    })
+    .select()
+    .single();
+  if (createErr || !created) {
+    return { success: false, error: createErr?.message ?? 'Не успеа копирањето.' };
+  }
+  const newProgram = created as Program;
+
+  // Copy every workout + its exercises.
+  const workouts = await getWeeklyWorkouts(programId);
+  for (const w of workouts) {
+    const { data: newWorkout, error: wErr } = await supabase
+      .from('workouts')
+      .insert({
+        program_id: newProgram.id,
+        name: w.name,
+        description: w.description,
+        estimated_duration_minutes: w.estimated_duration_minutes,
+        day_number: w.day_number,
+        created_by: createdBy,
+      })
+      .select('id')
+      .single();
+    if (wErr || !newWorkout) {
+      return { success: false, program: newProgram, error: wErr?.message ?? 'Не успеа копирањето.' };
+    }
+    if (w.workout_exercises.length) {
+      const { error: exErr } = await supabase.from('workout_exercises').insert(
+        w.workout_exercises.map((we) => ({
+          workout_id: (newWorkout as { id: string }).id,
+          exercise_id: we.exercise_id,
+          order_index: we.order_index,
+          sets: we.sets,
+          reps: we.reps,
+          rest_seconds: we.rest_seconds,
+          notes: we.notes,
+        })),
+      );
+      if (exErr) {
+        return { success: false, program: newProgram, error: exErr.message };
+      }
+    }
+  }
+  return { success: true, program: newProgram };
+}
+
+// ------------------------------ Workouts ------------------------------
+
+/** All workouts of a program with their exercises (exercise joined), ordered. */
+export async function listWorkouts(programId: string): Promise<WorkoutWithExercises[]> {
+  const { data } = await supabase
+    .from('workouts')
+    .select('*, workout_exercises(*, exercise:exercises(*))')
+    .eq('program_id', programId)
+    .order('created_at', { ascending: true });
+
+  return ((data ?? []) as WorkoutWithExercises[]).map((w) => ({
+    ...w,
+    workout_exercises: [...(w.workout_exercises ?? [])].sort(
+      (a, b) => a.order_index - b.order_index,
+    ),
+  }));
+}
+
+/**
+ * All scheduled workouts of a program with their exercises, ordered by
+ * day_number then exercise order_index. Used by the weekly grid builder.
+ */
+export async function getWeeklyWorkouts(programId: string): Promise<WorkoutWithExercises[]> {
+  const rows = await listWorkouts(programId);
+  return rows.sort((a, b) => (a.day_number ?? 99) - (b.day_number ?? 99));
+}
+
+/**
+ * Return the workout for (program, day_number), creating it lazily if it does
+ * not exist. New day workouts are named after the weekday label.
+ */
+export async function ensureDayWorkout(
+  programId: string,
+  dayNumber: number,
+  createdBy: string,
+): Promise<{ success: boolean; error?: string; workoutId?: string }> {
+  const { data: existing, error: findErr } = await supabase
+    .from('workouts')
+    .select('id')
+    .eq('program_id', programId)
+    .eq('day_number', dayNumber)
+    .limit(1)
+    .maybeSingle();
+  if (findErr) return { success: false, error: findErr.message };
+  if (existing) return { success: true, workoutId: (existing as { id: string }).id };
+
+  const { data: created, error: createErr } = await supabase
+    .from('workouts')
+    .insert({
+      program_id: programId,
+      name: dayLabel(dayNumber),
+      day_number: dayNumber,
+      created_by: createdBy,
+    })
+    .select('id')
+    .single();
+  if (createErr || !created) {
+    return { success: false, error: createErr?.message ?? 'Не успеа креирањето на денот.' };
+  }
+  return { success: true, workoutId: (created as { id: string }).id };
+}
+
+/**
+ * Ensure the day's workout exists, then append an exercise to it.
+ * order_index defaults to the current exercise count in that day.
+ */
+export async function addExerciseToDay(
+  programId: string,
+  dayNumber: number,
+  exerciseId: string,
+  createdBy: string,
+  fields?: Partial<WorkoutExerciseFields>,
+): Promise<MutationResult> {
+  const ensured = await ensureDayWorkout(programId, dayNumber, createdBy);
+  if (!ensured.success || !ensured.workoutId) {
+    return { success: false, error: ensured.error ?? 'Не успеа креирањето на денот.' };
+  }
+  const { count } = await supabase
+    .from('workout_exercises')
+    .select('id', { count: 'exact', head: true })
+    .eq('workout_id', ensured.workoutId);
+  return addWorkoutExercise(ensured.workoutId, exerciseId, count ?? 0, {
+    sets: fields?.sets ?? 3,
+    reps: fields?.reps ?? '10',
+    rest_seconds: fields?.rest_seconds ?? 60,
+    notes: fields?.notes ?? null,
+  });
+}
+
+export interface NewWorkoutInput {
+  name: string;
+  description?: string | null;
+  estimated_duration_minutes?: number | null;
+}
+
+export async function addWorkout(
+  programId: string,
+  createdBy: string,
+  input: NewWorkoutInput,
+): Promise<MutationResult> {
+  const { error } = await supabase.from('workouts').insert({
+    program_id: programId,
+    name: input.name.trim(),
+    description: input.description?.trim() || null,
+    estimated_duration_minutes: input.estimated_duration_minutes ?? null,
+    created_by: createdBy,
+  });
+  return { success: !error, error: error?.message };
+}
+
+export async function updateWorkout(
+  id: string,
+  patch: NewWorkoutInput,
+): Promise<MutationResult> {
+  const { error } = await supabase
+    .from('workouts')
+    .update({
+      name: patch.name.trim(),
+      description: patch.description?.trim() || null,
+      estimated_duration_minutes: patch.estimated_duration_minutes ?? null,
+    })
+    .eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+export async function deleteWorkout(id: string): Promise<MutationResult> {
+  const { error } = await supabase.from('workouts').delete().eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+// -------------------------- Workout exercises --------------------------
+
+/** Full exercise library for the picker (ordered by Macedonian name). */
+export async function listExercises(): Promise<Exercise[]> {
+  const { data } = await supabase
+    .from('exercises')
+    .select('*')
+    .order('name_mk', { ascending: true });
+  return (data ?? []) as Exercise[];
+}
+
+export interface WorkoutExerciseFields {
+  sets: number;
+  reps: string;
+  rest_seconds: number;
+  notes?: string | null;
+}
+
+export async function addWorkoutExercise(
+  workoutId: string,
+  exerciseId: string,
+  orderIndex: number,
+  fields: WorkoutExerciseFields,
+): Promise<MutationResult> {
+  const { error } = await supabase.from('workout_exercises').insert({
+    workout_id: workoutId,
+    exercise_id: exerciseId,
+    order_index: orderIndex,
+    sets: fields.sets,
+    reps: fields.reps.trim(),
+    rest_seconds: fields.rest_seconds,
+    notes: fields.notes?.trim() || null,
+  });
+  return { success: !error, error: error?.message };
+}
+
+export async function updateWorkoutExercise(
+  id: string,
+  fields: WorkoutExerciseFields,
+): Promise<MutationResult> {
+  const { error } = await supabase
+    .from('workout_exercises')
+    .update({
+      sets: fields.sets,
+      reps: fields.reps.trim(),
+      rest_seconds: fields.rest_seconds,
+      notes: fields.notes?.trim() || null,
+    })
+    .eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+export async function removeWorkoutExercise(id: string): Promise<MutationResult> {
+  const { error } = await supabase.from('workout_exercises').delete().eq('id', id);
+  return { success: !error, error: error?.message };
+}
+
+/**
+ * Persist a new ordering. Pass the rows in their intended order; each gets
+ * an order_index of its position + 1. Writes only the rows whose index moved.
+ */
+export async function reorderWorkoutExercises(
+  ordered: WorkoutExercise[],
+): Promise<MutationResult> {
+  const updates = ordered
+    .map((row, idx) => ({ id: row.id, order_index: idx + 1, prev: row.order_index }))
+    .filter((u) => u.order_index !== u.prev);
+
+  for (const u of updates) {
+    const { error } = await supabase
+      .from('workout_exercises')
+      .update({ order_index: u.order_index })
+      .eq('id', u.id);
+    if (error) return { success: false, error: error.message };
+  }
+  return { success: true };
+}

@@ -1,0 +1,614 @@
+/**
+ * clients.ts — data hooks + queries for the Clients / Client-detail pages.
+ *
+ * Reuses the SAME Supabase tables / RLS / RPCs as the mobile trainer mode
+ * (weekly_plans, workout_days, programs, meal_plan_assignments, meal_plans,
+ * meal_plan_items, nutrition_entries, progress_entries, body_measurements,
+ * progress_photos, workout_logs, workout_log_exercises, get_prs).
+ *
+ * Weekday convention: Monday = 0 (matches meal_plan_items.weekday on mobile).
+ * Dates: local YYYY-MM-DD strings.
+ */
+
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from '../services/supabase';
+
+/* ------------------------------------------------------------------ *
+ * Types (kept local so this file stays self-contained)
+ * ------------------------------------------------------------------ */
+
+export interface ClientRow {
+  id: string;
+  email: string;
+  username: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  subscription_tier: string;
+  is_trainer: boolean;
+  created_at: string;
+  /** Last completed workout (ISO) — undefined if never trained. */
+  lastWorkoutAt?: string;
+  hasProgram: boolean;
+  hasMealPlan: boolean;
+}
+
+export interface ProgramOption {
+  id: string;
+  name: string;
+  duration_weeks: number;
+  days_per_week: number;
+  difficulty: string;
+}
+
+export interface MealPlanOption {
+  id: string;
+  name: string;
+  description: string | null;
+}
+
+export interface CurrentWeeklyPlan {
+  id: string;
+  user_id: string;
+  program_id: string | null;
+  week_number: number;
+  start_date: string;
+  end_date: string;
+  coach_notes: string | null;
+  program: { name: string } | null;
+}
+
+export interface CurrentMealAssignment {
+  id: string;
+  plan_id: string;
+  meal_plan: { name: string } | null;
+}
+
+export interface Compliance {
+  eaten: number;
+  planned: number;
+}
+
+export interface ProgressEntryRow {
+  id: string;
+  date: string;
+  weight_kg: number;
+  created_at: string;
+}
+
+export interface BodyMeasurementRow {
+  id: string;
+  date: string;
+  chest_cm: number | null;
+  waist_cm: number | null;
+  hips_cm: number | null;
+  left_arm_cm: number | null;
+  right_arm_cm: number | null;
+  left_leg_cm: number | null;
+  right_leg_cm: number | null;
+  created_at: string;
+}
+
+export interface ProgressPhotoRow {
+  id: string;
+  photo_type: string;
+  taken_at: string;
+  storage_path: string;
+  /** Freshly-signed URL for the private bucket (may be null on failure). */
+  signedUrl: string | null;
+}
+
+export interface PrRow {
+  exercise_id: string;
+  exercise_name: string;
+  best_weight_kg: number;
+  best_reps: number;
+  achieved_at: string;
+}
+
+export interface RecentWorkoutRow {
+  id: string;
+  completedAt: string;
+  workoutName: string;
+  totalKg: number;
+}
+
+interface SetData {
+  weight_kg?: number;
+  reps?: number;
+}
+
+export const MEASUREMENT_FIELDS: { key: keyof BodyMeasurementRow; label: string }[] = [
+  { key: 'chest_cm', label: 'Гради' },
+  { key: 'waist_cm', label: 'Половина' },
+  { key: 'hips_cm', label: 'Колкови' },
+  { key: 'left_arm_cm', label: 'Лева рака' },
+  { key: 'right_arm_cm', label: 'Десна рака' },
+  { key: 'left_leg_cm', label: 'Лева нога' },
+  { key: 'right_leg_cm', label: 'Десна нога' },
+];
+
+const PHOTO_TYPE_LABELS_MK: Record<string, string> = {
+  front: 'Спреди',
+  side: 'Странично',
+  back: 'Отзади',
+};
+
+export const photoTypeLabel = (type: string): string => PHOTO_TYPE_LABELS_MK[type] || type;
+
+/** Monday=1..Sunday=7 → the day numbers that carry a workout (Mon/Wed/Fri). */
+const WORKOUT_DAY_NUMBERS = [1, 3, 5];
+
+const DAYS_OF_WEEK_MK = [
+  'Понеделник',
+  'Вторник',
+  'Среда',
+  'Четврток',
+  'Петок',
+  'Сабота',
+  'Недела',
+];
+
+const PHOTOS_BUCKET = 'progress-photos';
+
+/* ------------------------------------------------------------------ *
+ * Date helpers (local, Monday-based week)
+ * ------------------------------------------------------------------ */
+
+/** Local YYYY-MM-DD (no UTC shift). */
+export const localDateString = (d: Date = new Date()): string => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+/** Monday-as-index (Mon=0 .. Sun=6) for the current day. */
+const mondayIndex = (d: Date = new Date()): number => (d.getDay() + 6) % 7;
+
+/** { start, end } local date strings for the current Mon..Sun week. */
+export const currentWeekBounds = (): { start: string; end: string; monday: Date } => {
+  const now = new Date();
+  const idx = mondayIndex(now);
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - idx);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { start: localDateString(monday), end: localDateString(sunday), monday };
+};
+
+/* ------------------------------------------------------------------ *
+ * useClients — the Clients table
+ * ------------------------------------------------------------------ */
+
+export const useClients = () => {
+  const [clients, setClients] = useState<ClientRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at')
+        .eq('is_trainer', false)
+        .order('full_name', { ascending: true });
+
+      if (profilesError) throw profilesError;
+
+      const list = (profiles ?? []) as Omit<ClientRow, 'hasProgram' | 'hasMealPlan'>[];
+      const ids = list.map((c) => c.id);
+
+      if (ids.length === 0) {
+        setClients([]);
+        return;
+      }
+
+      const { start } = currentWeekBounds();
+
+      const [logsRes, plansRes, mealRes] = await Promise.all([
+        supabase
+          .from('workout_logs')
+          .select('user_id, completed_at')
+          .in('user_id', ids)
+          .not('completed_at', 'is', null)
+          .order('completed_at', { ascending: false }),
+        supabase
+          .from('weekly_plans')
+          .select('user_id')
+          .in('user_id', ids)
+          .eq('start_date', start),
+        supabase
+          .from('meal_plan_assignments')
+          .select('user_id')
+          .in('user_id', ids)
+          .eq('is_active', true),
+      ]);
+
+      if (logsRes.error) throw logsRes.error;
+      if (plansRes.error) throw plansRes.error;
+      if (mealRes.error) throw mealRes.error;
+
+      const lastWorkout: Record<string, string> = {};
+      (logsRes.data ?? []).forEach((row: { user_id: string; completed_at: string | null }) => {
+        if (row.completed_at && !lastWorkout[row.user_id]) {
+          lastWorkout[row.user_id] = row.completed_at;
+        }
+      });
+
+      const withProgram = new Set((plansRes.data ?? []).map((r: { user_id: string }) => r.user_id));
+      const withMeal = new Set((mealRes.data ?? []).map((r: { user_id: string }) => r.user_id));
+
+      setClients(
+        list.map((c) => ({
+          ...c,
+          lastWorkoutAt: lastWorkout[c.id],
+          hasProgram: withProgram.has(c.id),
+          hasMealPlan: withMeal.has(c.id),
+        }))
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Грешка при вчитување на клиентите.';
+      console.error('❌ useClients:', message);
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { clients, loading, error, refetch };
+};
+
+/* ------------------------------------------------------------------ *
+ * useClientDetail — everything for one client's page
+ * ------------------------------------------------------------------ */
+
+export interface ClientDetailData {
+  profile: ClientRow | null;
+  currentPlan: CurrentWeeklyPlan | null;
+  programs: ProgramOption[];
+  mealPlans: MealPlanOption[];
+  mealAssignment: CurrentMealAssignment | null;
+  compliance: Compliance | null;
+  progressEntries: ProgressEntryRow[];
+  measurements: BodyMeasurementRow[];
+  photos: ProgressPhotoRow[];
+  prs: PrRow[];
+  recentWorkouts: RecentWorkoutRow[];
+}
+
+const EMPTY_DETAIL: ClientDetailData = {
+  profile: null,
+  currentPlan: null,
+  programs: [],
+  mealPlans: [],
+  mealAssignment: null,
+  compliance: null,
+  progressEntries: [],
+  measurements: [],
+  photos: [],
+  prs: [],
+  recentWorkouts: [],
+};
+
+/** eaten vs planned meals for the current week (Mon..today) on the active plan. */
+const fetchCompliance = async (clientId: string): Promise<Compliance> => {
+  const { data: assignment } = await supabase
+    .from('meal_plan_assignments')
+    .select('plan_id')
+    .eq('user_id', clientId)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (!assignment) return { eaten: 0, planned: 0 };
+
+  const { monday } = currentWeekBounds();
+  const todayWd = mondayIndex();
+
+  const { data: planItems } = await supabase
+    .from('meal_plan_items')
+    .select('id')
+    .eq('plan_id', (assignment as { plan_id: string }).plan_id)
+    .lte('weekday', todayWd);
+
+  const itemIds = (planItems ?? []).map((i: { id: string }) => i.id);
+  if (itemIds.length === 0) return { eaten: 0, planned: 0 };
+
+  const { data: eatenRows } = await supabase
+    .from('nutrition_entries')
+    .select('id')
+    .eq('user_id', clientId)
+    .gte('eaten_at', localDateString(monday))
+    .in('meal_plan_item_id', itemIds);
+
+  return { eaten: (eatenRows ?? []).length, planned: itemIds.length };
+};
+
+const fetchRecentWorkouts = async (clientId: string): Promise<RecentWorkoutRow[]> => {
+  const { data: logs, error } = await supabase
+    .from('workout_logs')
+    .select('id, completed_at, workout:workouts(name)')
+    .eq('user_id', clientId)
+    .not('completed_at', 'is', null)
+    .order('completed_at', { ascending: false })
+    .limit(8);
+  if (error) throw error;
+
+  const logRows = (logs ?? []) as unknown as {
+    id: string;
+    completed_at: string;
+    workout: { name: string } | null;
+  }[];
+  if (logRows.length === 0) return [];
+
+  const logIds = logRows.map((r) => r.id);
+  const { data: logExercises, error: exError } = await supabase
+    .from('workout_log_exercises')
+    .select('workout_log_id, sets_completed')
+    .in('workout_log_id', logIds);
+  if (exError) throw exError;
+
+  const totals: Record<string, number> = {};
+  (logExercises ?? []).forEach((row: { workout_log_id: string; sets_completed: SetData[] | null }) => {
+    const sets = row.sets_completed ?? [];
+    const total = sets.reduce((sum, s) => sum + (s.weight_kg || 0) * (s.reps || 0), 0);
+    totals[row.workout_log_id] = (totals[row.workout_log_id] || 0) + total;
+  });
+
+  return logRows.map((r) => ({
+    id: r.id,
+    completedAt: r.completed_at,
+    workoutName: r.workout?.name || 'Тренинг',
+    totalKg: totals[r.id] || 0,
+  }));
+};
+
+const fetchSignedPhotos = async (clientId: string): Promise<ProgressPhotoRow[]> => {
+  const { data, error } = await supabase
+    .from('progress_photos')
+    .select('id, photo_type, taken_at, storage_path')
+    .eq('user_id', clientId)
+    .order('taken_at', { ascending: false })
+    .limit(24);
+  if (error) throw error;
+
+  const rows = (data ?? []) as Omit<ProgressPhotoRow, 'signedUrl'>[];
+  return Promise.all(
+    rows.map(async (row) => {
+      const { data: signed } = await supabase.storage
+        .from(PHOTOS_BUCKET)
+        .createSignedUrl(row.storage_path, 3600);
+      return { ...row, signedUrl: signed?.signedUrl ?? null };
+    })
+  );
+};
+
+export const useClientDetail = (clientId: string) => {
+  const [data, setData] = useState<ClientDetailData>(EMPTY_DETAIL);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refetch = useCallback(async () => {
+    if (!clientId) return;
+    try {
+      setLoading(true);
+      setError(null);
+      const { start } = currentWeekBounds();
+
+      const [
+        profileRes,
+        planRes,
+        programsRes,
+        mealPlansRes,
+        mealAssignRes,
+        progressRes,
+        measurementsRes,
+        prsRes,
+        compliance,
+        recentWorkouts,
+        photos,
+      ] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at')
+          .eq('id', clientId)
+          .maybeSingle(),
+        supabase
+          .from('weekly_plans')
+          .select('id, user_id, program_id, week_number, start_date, end_date, coach_notes, program:programs(name)')
+          .eq('user_id', clientId)
+          .eq('start_date', start)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from('programs')
+          .select('id, name, duration_weeks, days_per_week, difficulty')
+          .order('created_at', { ascending: false }),
+        supabase.from('meal_plans').select('id, name, description').order('created_at', { ascending: false }),
+        supabase
+          .from('meal_plan_assignments')
+          .select('id, plan_id, meal_plan:meal_plans(name)')
+          .eq('user_id', clientId)
+          .eq('is_active', true)
+          .maybeSingle(),
+        supabase
+          .from('progress_entries')
+          .select('id, date, weight_kg, created_at')
+          .eq('user_id', clientId)
+          .order('date', { ascending: false })
+          .limit(120),
+        supabase
+          .from('body_measurements')
+          .select('*')
+          .eq('user_id', clientId)
+          .order('date', { ascending: false })
+          .limit(30),
+        supabase.rpc('get_prs', { p_user_id: clientId }),
+        fetchCompliance(clientId),
+        fetchRecentWorkouts(clientId),
+        fetchSignedPhotos(clientId),
+      ]);
+
+      if (profileRes.error) throw profileRes.error;
+      if (planRes.error) throw planRes.error;
+      if (programsRes.error) throw programsRes.error;
+      if (mealPlansRes.error) throw mealPlansRes.error;
+      if (mealAssignRes.error) throw mealAssignRes.error;
+      if (progressRes.error) throw progressRes.error;
+      if (measurementsRes.error) throw measurementsRes.error;
+      if (prsRes.error) throw prsRes.error;
+
+      const prs: PrRow[] = ((prsRes.data ?? []) as unknown[]).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          exercise_id: String(row.exercise_id),
+          exercise_name: String(row.exercise_name),
+          best_weight_kg: Number(row.best_weight_kg),
+          best_reps: Number(row.best_reps),
+          achieved_at: String(row.achieved_at),
+        };
+      });
+
+      setData({
+        profile: (profileRes.data as ClientRow | null) ?? null,
+        currentPlan: (planRes.data as unknown as CurrentWeeklyPlan | null) ?? null,
+        programs: (programsRes.data as ProgramOption[]) ?? [],
+        mealPlans: (mealPlansRes.data as MealPlanOption[]) ?? [],
+        mealAssignment: (mealAssignRes.data as unknown as CurrentMealAssignment | null) ?? null,
+        compliance,
+        progressEntries: (progressRes.data as ProgressEntryRow[]) ?? [],
+        measurements: (measurementsRes.data as BodyMeasurementRow[]) ?? [],
+        photos,
+        prs,
+        recentWorkouts,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Грешка при вчитување на клиентот.';
+      console.error('❌ useClientDetail:', message);
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [clientId]);
+
+  useEffect(() => {
+    void refetch();
+  }, [refetch]);
+
+  return { data, loading, error, refetch };
+};
+
+/* ------------------------------------------------------------------ *
+ * Mutations (page orchestrates confirms; these are pure async calls)
+ * ------------------------------------------------------------------ */
+
+interface Result {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Create a weekly_plan (+ 7 workout_days) for the current week from a program,
+ * mirroring the mobile TrainerClientDetail logic. If `replacePlanId` is set,
+ * the existing plan is deleted first (its workout_days cascade / or are removed
+ * with it via the same FK the mobile relies on).
+ */
+export const assignProgram = async (
+  clientId: string,
+  programId: string,
+  assignedBy: string,
+  replacePlanId?: string
+): Promise<Result> => {
+  try {
+    if (replacePlanId) {
+      const { error: delError } = await supabase.from('weekly_plans').delete().eq('id', replacePlanId);
+      if (delError) throw delError;
+    }
+
+    const { start, end } = currentWeekBounds();
+
+    const { data: workouts, error: workoutsError } = await supabase
+      .from('workouts')
+      .select('id')
+      .eq('program_id', programId)
+      .order('created_at', { ascending: true });
+    if (workoutsError) throw workoutsError;
+
+    const workoutList = (workouts ?? []) as { id: string }[];
+
+    const { data: newPlan, error: planError } = await supabase
+      .from('weekly_plans')
+      .insert({
+        user_id: clientId,
+        program_id: programId,
+        week_number: 1,
+        start_date: start,
+        end_date: end,
+        assigned_by: assignedBy,
+      })
+      .select('id')
+      .single();
+    if (planError) throw planError;
+
+    const dayRows = Array.from({ length: 7 }, (_, index) => {
+      const dayNumber = index + 1;
+      const slotIndex = WORKOUT_DAY_NUMBERS.indexOf(dayNumber);
+      const hasWorkoutSlot = slotIndex !== -1 && workoutList.length > 0;
+      const workoutId = hasWorkoutSlot ? workoutList[slotIndex % workoutList.length].id : null;
+      return {
+        weekly_plan_id: (newPlan as { id: string }).id,
+        day_number: dayNumber,
+        day_name: DAYS_OF_WEEK_MK[index],
+        workout_id: workoutId,
+        is_rest_day: !workoutId,
+      };
+    });
+
+    const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
+    if (daysError) throw daysError;
+
+    return { success: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Не успеа доделувањето на програмата.';
+    return { success: false, error: message };
+  }
+};
+
+/** Assign a meal plan, deactivating any current active assignment first. */
+export const assignMealPlan = async (
+  planId: string,
+  clientId: string,
+  assignedBy: string
+): Promise<Result> => {
+  const { error: deactivateError } = await supabase
+    .from('meal_plan_assignments')
+    .update({ is_active: false })
+    .eq('user_id', clientId)
+    .eq('is_active', true);
+  if (deactivateError) return { success: false, error: deactivateError.message };
+
+  const { error } = await supabase
+    .from('meal_plan_assignments')
+    .insert({ plan_id: planId, user_id: clientId, assigned_by: assignedBy });
+  return { success: !error, error: error?.message };
+};
+
+export const unassignMealPlan = async (clientId: string): Promise<Result> => {
+  const { error } = await supabase
+    .from('meal_plan_assignments')
+    .update({ is_active: false })
+    .eq('user_id', clientId)
+    .eq('is_active', true);
+  return { success: !error, error: error?.message };
+};
+
+export const saveCoachNote = async (planId: string, notes: string): Promise<Result> => {
+  const { error } = await supabase.from('weekly_plans').update({ coach_notes: notes }).eq('id', planId);
+  return { success: !error, error: error?.message };
+};

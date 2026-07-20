@@ -1,0 +1,1 @@
+ALTER TABLE workouts ADD COLUMN IF NOT EXISTS day_number INT CHECK (day_number BETWEEN 1 AND 7);

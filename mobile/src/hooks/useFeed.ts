@@ -1,0 +1,360 @@
+/**
+ * Feed, groups, posts, likes, comments.
+ *
+ * useFeed(groupId?)   — groupId set: that group's posts; omitted: everything
+ *                       visible to me (coach posts + my groups) merged.
+ * useGroups()         — my groups (all groups for the trainer) + management.
+ * usePostComments(id) — comments for one post.
+ */
+
+import { useState, useEffect, useCallback } from 'react';
+import { supabase } from '../services/supabase';
+import { useAuthContext } from '../contexts/AuthContext';
+import { Group, Post, PostComment, PublicProfile } from '../types/social';
+
+const FEED_IMAGES_BUCKET = 'feed-images';
+
+export const uploadFeedImage = async (
+  userId: string,
+  uri: string,
+  mimeType?: string
+): Promise<string> => {
+  const ext = mimeType?.includes('png') ? 'png' : 'jpg';
+  const path = `${userId}/${Date.now()}.${ext}`;
+  const response = await fetch(uri);
+  const blob = await response.blob();
+  const { error } = await supabase.storage
+    .from(FEED_IMAGES_BUCKET)
+    .upload(path, blob, { contentType: mimeType || 'image/jpeg' });
+  if (error) throw error;
+  const { data } = supabase.storage.from(FEED_IMAGES_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+};
+
+const enrichPosts = async (rows: any[], userId: string): Promise<Post[]> => {
+  if (!rows.length) return [];
+  const postIds = rows.map(p => p.id);
+  const authorIds = [...new Set(rows.map(p => p.author_id))];
+  const groupIds = [...new Set(rows.map(p => p.group_id).filter(Boolean))];
+
+  const [{ data: authors }, { data: likes }, { data: comments }, { data: groups }] =
+    await Promise.all([
+      supabase.from('public_profiles').select('*').in('id', authorIds),
+      supabase.from('post_likes').select('post_id, user_id').in('post_id', postIds),
+      supabase.from('post_comments').select('post_id').in('post_id', postIds),
+      groupIds.length
+        ? supabase.from('groups').select('id, name').in('id', groupIds)
+        : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    ]);
+
+  const authorMap: Record<string, PublicProfile> = Object.fromEntries(
+    (authors || []).map(a => [a.id, a])
+  );
+  const groupMap: Record<string, string> = Object.fromEntries(
+    (groups || []).map(g => [g.id, g.name])
+  );
+  const likeCounts: Record<string, number> = {};
+  const likedByMe: Record<string, boolean> = {};
+  (likes || []).forEach(l => {
+    likeCounts[l.post_id] = (likeCounts[l.post_id] || 0) + 1;
+    if (l.user_id === userId) likedByMe[l.post_id] = true;
+  });
+  const commentCounts: Record<string, number> = {};
+  (comments || []).forEach(c => {
+    commentCounts[c.post_id] = (commentCounts[c.post_id] || 0) + 1;
+  });
+
+  return rows.map(p => ({
+    ...p,
+    author: authorMap[p.author_id],
+    group_name: p.group_id ? groupMap[p.group_id] : undefined,
+    like_count: likeCounts[p.id] || 0,
+    comment_count: commentCounts[p.id] || 0,
+    liked_by_me: likedByMe[p.id] || false,
+  }));
+};
+
+export const useFeed = (groupId?: string) => {
+  const { user } = useAuthContext();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchPosts = useCallback(async () => {
+    if (!user) return;
+    try {
+      setError(null);
+      // RLS already limits rows to coach posts + groups I'm in
+      let query = supabase
+        .from('posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (groupId) query = query.eq('group_id', groupId);
+
+      const { data, error: fetchError } = await query;
+      if (fetchError) throw fetchError;
+      setPosts(await enrichPosts(data || [], user.id));
+      console.log('📰 Feed loaded:', (data || []).length, groupId ? `(group ${groupId})` : '');
+    } catch (err: any) {
+      console.error('❌ Error fetching feed:', err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id, groupId]);
+
+  useEffect(() => {
+    fetchPosts();
+  }, [fetchPosts]);
+
+  const createPost = async (opts: {
+    content: string;
+    imageUri?: string;
+    imageMimeType?: string;
+    groupId?: string | null;
+  }) => {
+    if (!user) return { success: false, error: 'Не сте најавени.' };
+    try {
+      let imageUrl: string | undefined;
+      if (opts.imageUri) {
+        imageUrl = await uploadFeedImage(user.id, opts.imageUri, opts.imageMimeType);
+      }
+      const { error: insertError } = await supabase.from('posts').insert({
+        author_id: user.id,
+        group_id: opts.groupId ?? null,
+        content: opts.content.trim(),
+        image_url: imageUrl ?? null,
+      });
+      if (insertError) throw insertError;
+      await fetchPosts();
+      return { success: true };
+    } catch (err: any) {
+      console.error('❌ Error creating post:', err);
+      return { success: false, error: err.message };
+    }
+  };
+
+  const toggleLike = async (post: Post) => {
+    if (!user) return;
+    // optimistic flip
+    setPosts(prev =>
+      prev.map(p =>
+        p.id === post.id
+          ? {
+              ...p,
+              liked_by_me: !post.liked_by_me,
+              like_count: p.like_count + (post.liked_by_me ? -1 : 1),
+            }
+          : p
+      )
+    );
+    const revert = () =>
+      setPosts(prev =>
+        prev.map(p =>
+          p.id === post.id
+            ? { ...p, liked_by_me: post.liked_by_me, like_count: post.like_count }
+            : p
+        )
+      );
+    if (post.liked_by_me) {
+      const { error: delError } = await supabase
+        .from('post_likes')
+        .delete()
+        .eq('post_id', post.id)
+        .eq('user_id', user.id);
+      if (delError) revert();
+    } else {
+      const { error: insError } = await supabase
+        .from('post_likes')
+        .insert({ post_id: post.id, user_id: user.id });
+      if (insError && insError.code !== '23505') revert();
+    }
+  };
+
+  const deletePost = async (postId: string) => {
+    const { error: delError } = await supabase.from('posts').delete().eq('id', postId);
+    if (delError) {
+      console.error('❌ Error deleting post:', delError);
+      return { success: false, error: delError.message };
+    }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    return { success: true };
+  };
+
+  return { posts, loading, error, refetch: fetchPosts, createPost, toggleLike, deletePost };
+};
+
+export const useGroups = () => {
+  const { user, profile } = useAuthContext();
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchGroups = useCallback(async () => {
+    if (!user) return;
+    try {
+      const { data, error } = await supabase
+        .from('groups')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const rows = (data || []) as Group[];
+
+      if (rows.length) {
+        const { data: members } = await supabase
+          .from('group_members')
+          .select('group_id')
+          .in('group_id', rows.map(g => g.id));
+        const counts: Record<string, number> = {};
+        (members || []).forEach(m => {
+          counts[m.group_id] = (counts[m.group_id] || 0) + 1;
+        });
+        rows.forEach(g => (g.member_count = counts[g.id] || 0));
+      }
+      setGroups(rows);
+      console.log('👥 Groups loaded:', rows.length);
+    } catch (err) {
+      console.error('❌ Error fetching groups:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    fetchGroups();
+  }, [fetchGroups]);
+
+  const createGroup = async (name: string, description?: string) => {
+    if (!user) return { success: false, error: 'Не сте најавени.' };
+    const { data, error } = await supabase
+      .from('groups')
+      .insert({ name: name.trim(), description: description?.trim() || null, created_by: user.id })
+      .select()
+      .single();
+    if (error) {
+      console.error('❌ Error creating group:', error);
+      return { success: false, error: error.message };
+    }
+    await fetchGroups();
+    return { success: true, group: data as Group };
+  };
+
+  const fetchMembers = async (groupId: string): Promise<PublicProfile[]> => {
+    const { data: memberRows, error } = await supabase
+      .from('group_members')
+      .select('user_id')
+      .eq('group_id', groupId);
+    if (error || !memberRows?.length) return [];
+    const { data: profiles } = await supabase
+      .from('public_profiles')
+      .select('*')
+      .in('id', memberRows.map(m => m.user_id));
+    return profiles || [];
+  };
+
+  const addMember = async (groupId: string, userId: string) => {
+    const { error } = await supabase
+      .from('group_members')
+      .insert({ group_id: groupId, user_id: userId });
+    if (error && error.code !== '23505') {
+      console.error('❌ Error adding member:', error);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  };
+
+  const removeMember = async (groupId: string, userId: string) => {
+    const { error } = await supabase
+      .from('group_members')
+      .delete()
+      .eq('group_id', groupId)
+      .eq('user_id', userId);
+    if (error) {
+      console.error('❌ Error removing member:', error);
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  };
+
+  const deleteGroup = async (groupId: string) => {
+    const { error } = await supabase.from('groups').delete().eq('id', groupId);
+    if (error) {
+      console.error('❌ Error deleting group:', error);
+      return { success: false, error: error.message };
+    }
+    await fetchGroups();
+    return { success: true };
+  };
+
+  return {
+    groups,
+    loading,
+    isTrainer: Boolean(profile?.is_trainer),
+    refetch: fetchGroups,
+    createGroup,
+    fetchMembers,
+    addMember,
+    removeMember,
+    deleteGroup,
+  };
+};
+
+export const usePostComments = (postId: string) => {
+  const { user } = useAuthContext();
+  const [comments, setComments] = useState<PostComment[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchComments = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('post_comments')
+        .select('*')
+        .eq('post_id', postId)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      const rows = (data || []) as PostComment[];
+      if (rows.length) {
+        const authorIds = [...new Set(rows.map(c => c.author_id))];
+        const { data: authors } = await supabase
+          .from('public_profiles')
+          .select('*')
+          .in('id', authorIds);
+        const map: Record<string, PublicProfile> = Object.fromEntries(
+          (authors || []).map(a => [a.id, a])
+        );
+        rows.forEach(c => (c.author = map[c.author_id]));
+      }
+      setComments(rows);
+    } catch (err) {
+      console.error('❌ Error fetching comments:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [postId]);
+
+  useEffect(() => {
+    fetchComments();
+  }, [fetchComments]);
+
+  const addComment = async (content: string) => {
+    if (!user || !content.trim()) return { success: false };
+    const { error } = await supabase
+      .from('post_comments')
+      .insert({ post_id: postId, author_id: user.id, content: content.trim() });
+    if (error) {
+      console.error('❌ Error adding comment:', error);
+      return { success: false, error: error.message };
+    }
+    await fetchComments();
+    return { success: true };
+  };
+
+  const deleteComment = async (commentId: string) => {
+    const { error } = await supabase.from('post_comments').delete().eq('id', commentId);
+    if (error) return { success: false, error: error.message };
+    setComments(prev => prev.filter(c => c.id !== commentId));
+    return { success: true };
+  };
+
+  return { comments, loading, refetch: fetchComments, addComment, deleteComment };
+};
