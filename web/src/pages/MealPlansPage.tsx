@@ -62,6 +62,14 @@ import {
   type Food,
   type FoodInput,
 } from '../lib/foods';
+import {
+  listMealTemplates,
+  createMealTemplate,
+  updateMealTemplate,
+  deleteMealTemplate,
+  type MealTemplate,
+  type MealComponent,
+} from '../lib/mealTemplates';
 import { useAuth } from '../contexts/AuthContext';
 import './MealPlansPage.css';
 
@@ -313,6 +321,548 @@ function FoodsSidebar() {
                 onChange={(e) => setForm({ ...form, f: e.target.value })}
               />
             </label>
+          </div>
+        </div>
+      </Modal>
+    </aside>
+  );
+}
+
+// --------------------- Draggable saved meal (right sidebar) ---------------------
+
+function DraggableMeal({
+  meal,
+  onEdit,
+}: {
+  meal: MealTemplate;
+  onEdit: (m: MealTemplate) => void;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `meal::${meal.id}`,
+    data: { meal },
+  });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`mp-meal${isDragging ? ' mp-meal--dragging' : ''}`}
+      title="Влечи во ќелија · клик за измена"
+      onClick={() => onEdit(meal)}
+      {...listeners}
+      {...attributes}
+    >
+      <GripVertical size={13} className="mp-meal__grip" />
+      <div className="mp-meal__body">
+        <div className="mp-meal__name">{meal.name}</div>
+        <div className="mp-meal__meta">
+          {meal.calories} кал · {meal.components.length}{' '}
+          {meal.components.length === 1 ? 'состојка' : 'состојки'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------- Meals sidebar (whole-meals library) ---------------------
+
+function MealsSidebar() {
+  const { session } = useAuth();
+  const [all, setAll] = useState<MealTemplate[]>([]);
+
+  // builder modal
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [components, setComponents] = useState<MealComponent[]>([]);
+  const [editingComp, setEditingComp] = useState<{
+    index: number;
+    grams: string;
+    kcal: string;
+    protein: string;
+    carbs: string;
+    fat: string;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // ingredient picker (inside builder)
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Food[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [picked, setPicked] = useState<Food | null>(null);
+  const [grams, setGrams] = useState('100');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // inline "create missing ingredient" form
+  const [foodFormOpen, setFoodFormOpen] = useState(false);
+  const [foodForm, setFoodForm] = useState({ name: '', kcal: '', p: '', c: '', f: '' });
+  const [savingFood, setSavingFood] = useState(false);
+
+  useEffect(() => {
+    void listMealTemplates().then(setAll);
+  }, []);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const resetPicker = () => {
+    setQuery('');
+    setResults([]);
+    setSearching(false);
+    setPicked(null);
+    setGrams('100');
+    setFoodFormOpen(false);
+    setFoodForm({ name: '', kcal: '', p: '', c: '', f: '' });
+    setEditingComp(null);
+  };
+
+  const openCreate = () => {
+    setEditingId(null);
+    setName('');
+    setComponents([]);
+    resetPicker();
+    setBuilderOpen(true);
+  };
+  const openEdit = (m: MealTemplate) => {
+    setEditingId(m.id);
+    setName(m.name);
+    setComponents(m.components ?? []);
+    resetPicker();
+    setBuilderOpen(true);
+  };
+
+  const runSearch = (q: string) => {
+    setQuery(q);
+    setPicked(null);
+    setFoodFormOpen(false);
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    timer.current = setTimeout(async () => {
+      setResults(await searchFoods(q));
+      setSearching(false);
+    }, 250);
+  };
+
+  const totals = useMemo(
+    () =>
+      components.reduce(
+        (t, c) => ({
+          kcal: t.kcal + c.kcal,
+          p: t.p + c.protein,
+          c: t.c + c.carbs,
+          f: t.f + c.fat,
+        }),
+        { kcal: 0, p: 0, c: 0, f: 0 },
+      ),
+    [components],
+  );
+
+  const addComponent = () => {
+    if (!picked) return;
+    const g = num(grams);
+    if (!Number.isFinite(g) || g <= 0) return;
+    setComponents((prev) => [
+      ...prev,
+      {
+        food_id: picked.id,
+        name: picked.name_mk,
+        grams: g,
+        kcal: Math.round((picked.kcal_per_100 * g) / 100),
+        protein: round1((picked.protein_per_100 * g) / 100),
+        carbs: round1((picked.carbs_per_100 * g) / 100),
+        fat: round1((picked.fat_per_100 * g) / 100),
+      },
+    ]);
+    resetPicker();
+  };
+
+  const removeComponent = (i: number) => {
+    setComponents((prev) => prev.filter((_, idx) => idx !== i));
+    setEditingComp(null);
+  };
+
+  const openComponentEdit = (i: number, c: MealComponent) =>
+    setEditingComp({
+      index: i,
+      grams: String(c.grams),
+      kcal: String(c.kcal),
+      protein: String(c.protein),
+      carbs: String(c.carbs),
+      fat: String(c.fat),
+    });
+
+  // Save an ingredient with directly-edited grams AND macros (each value as typed).
+  const saveComponent = () => {
+    if (!editingComp) return;
+    setComponents((prev) =>
+      prev.map((c, idx) =>
+        idx === editingComp.index
+          ? {
+              ...c,
+              grams: Math.max(0, num(editingComp.grams) || 0),
+              kcal: Math.round(num(editingComp.kcal) || 0),
+              protein: round1(num(editingComp.protein) || 0),
+              carbs: round1(num(editingComp.carbs) || 0),
+              fat: round1(num(editingComp.fat) || 0),
+            }
+          : c,
+      ),
+    );
+    setEditingComp(null);
+  };
+
+  const submitNewFood = async () => {
+    const nm = foodForm.name.trim();
+    if (!nm || !session?.user?.id) return;
+    setSavingFood(true);
+    const res = await createFood(
+      {
+        name_mk: nm,
+        category: 'друго',
+        kcal_per_100: Math.round(num(foodForm.kcal) || 0),
+        protein_per_100: round1(num(foodForm.p) || 0),
+        carbs_per_100: round1(num(foodForm.c) || 0),
+        fat_per_100: round1(num(foodForm.f) || 0),
+      },
+      session.user.id,
+    );
+    setSavingFood(false);
+    if (res.success && res.food) {
+      // Jump straight to the grams step with the new ingredient selected.
+      setPicked(res.food);
+      setResults([]);
+      setQuery('');
+      setFoodFormOpen(false);
+      setFoodForm({ name: '', kcal: '', p: '', c: '', f: '' });
+    } else {
+      window.alert(res.error ?? 'Не успеа додавањето на храна.');
+    }
+  };
+
+  const submitMeal = async () => {
+    const nm = name.trim();
+    if (!nm || components.length === 0 || !session?.user?.id) return;
+    setSaving(true);
+    const input = {
+      name: nm,
+      calories: Math.round(totals.kcal),
+      protein_g: round1(totals.p),
+      carbs_g: round1(totals.c),
+      fat_g: round1(totals.f),
+      components,
+    };
+    if (editingId) {
+      const res = await updateMealTemplate(editingId, input);
+      setSaving(false);
+      if (res.success) {
+        setAll((prev) => prev.map((m) => (m.id === editingId ? { ...m, ...input } : m)));
+        setBuilderOpen(false);
+      } else {
+        window.alert(res.error ?? 'Не успеа измената.');
+      }
+      return;
+    }
+    const res = await createMealTemplate(input, session.user.id);
+    setSaving(false);
+    if (res.success && res.meal) {
+      setAll((prev) => [res.meal as MealTemplate, ...prev]);
+      setBuilderOpen(false);
+    } else {
+      window.alert(res.error ?? 'Не успеа зачувувањето.');
+    }
+  };
+
+  const handleDelete = async (m: MealTemplate) => {
+    if (!window.confirm(`Избриши „${m.name}“?`)) return;
+    const res = await deleteMealTemplate(m.id);
+    if (res.success) setAll((prev) => prev.filter((x) => x.id !== m.id));
+    else window.alert(res.error ?? 'Не успеа бришењето.');
+  };
+
+  const showAddMissing = query.trim().length >= 2 && !searching && !picked && results.length === 0;
+
+  return (
+    <aside className="mp-meals">
+      <div className="mp-foods__head">
+        <div className="mp-foods__title">Оброци</div>
+        <div className="mp-foods__hint">Влечи во ќелија</div>
+      </div>
+
+      <div className="mp-meals__list">
+        {all.length === 0 && <div className="mp-foods__empty">Нема зачувани оброци.</div>}
+        {all.map((m) => (
+          <div key={m.id} className="mp-meal-row">
+            <DraggableMeal meal={m} onEdit={openEdit} />
+            <button
+              type="button"
+              className="mp-iconbtn"
+              title="Избриши"
+              onClick={() => handleDelete(m)}
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <button type="button" className="mp-foods__addbtn" onClick={openCreate}>
+        <Plus size={15} /> Нов оброк
+      </button>
+
+      <Modal
+        open={builderOpen}
+        onClose={() => setBuilderOpen(false)}
+        title={editingId ? 'Измени оброк' : 'Нов оброк'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBuilderOpen(false)}>
+              Откажи
+            </Button>
+            <Button onClick={submitMeal} disabled={!name.trim() || components.length === 0 || saving}>
+              {saving ? 'Се зачувува…' : 'Зачувај оброк'}
+            </Button>
+          </>
+        }
+      >
+        <div className="mp-mealform">
+          <label className="mp-field">
+            <span className="mp-field__label">Име на оброк</span>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="пр. Пилешко со ориз"
+            />
+          </label>
+
+          <div className="mp-field__label" style={{ marginTop: 4 }}>
+            Состојки
+          </div>
+          <div className="mp-comps">
+            {components.length === 0 && (
+              <div className="mp-comps__empty">Додади состојки подолу.</div>
+            )}
+            {components.map((c, i) =>
+              editingComp?.index === i ? (
+                <div key={i} className="mp-comp mp-comp--editing">
+                  <div className="mp-comp__name">{c.name}</div>
+                  <label className="mp-field">
+                    <span className="mp-field__label">Грамажа (г)</span>
+                    <Input
+                      value={editingComp.grams}
+                      inputMode="decimal"
+                      autoFocus
+                      onChange={(e) => setEditingComp({ ...editingComp, grams: e.target.value })}
+                    />
+                  </label>
+                  <div className="mp-foodform__row">
+                    <label className="mp-field">
+                      <span className="mp-field__label">Калории</span>
+                      <Input
+                        value={editingComp.kcal}
+                        inputMode="decimal"
+                        onChange={(e) => setEditingComp({ ...editingComp, kcal: e.target.value })}
+                      />
+                    </label>
+                    <label className="mp-field">
+                      <span className="mp-field__label">Протеини (г)</span>
+                      <Input
+                        value={editingComp.protein}
+                        inputMode="decimal"
+                        onChange={(e) => setEditingComp({ ...editingComp, protein: e.target.value })}
+                      />
+                    </label>
+                    <label className="mp-field">
+                      <span className="mp-field__label">Јагл. (г)</span>
+                      <Input
+                        value={editingComp.carbs}
+                        inputMode="decimal"
+                        onChange={(e) => setEditingComp({ ...editingComp, carbs: e.target.value })}
+                      />
+                    </label>
+                    <label className="mp-field">
+                      <span className="mp-field__label">Масти (г)</span>
+                      <Input
+                        value={editingComp.fat}
+                        inputMode="decimal"
+                        onChange={(e) => setEditingComp({ ...editingComp, fat: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <div className="u-row u-gap-sm">
+                    <Button size="sm" onClick={saveComponent}>
+                      Зачувај
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setEditingComp(null)}>
+                      Откажи
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div key={i} className="mp-comp">
+                  <div className="mp-comp__body">
+                    <div className="mp-comp__name">
+                      {c.name} <span className="mp-comp__grams">{c.grams} г</span>
+                    </div>
+                    <div className="mp-comp__macros">
+                      {c.kcal} кал · Б {c.protein} · Ј {c.carbs} · М {c.fat}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="mp-iconbtn"
+                    title="Измени грамажа и макроа"
+                    onClick={() => openComponentEdit(i, c)}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mp-iconbtn"
+                    title="Отстрани"
+                    onClick={() => removeComponent(i)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+
+          {components.length > 0 && (
+            <div className="mp-mealtotal">
+              Вкупно: <strong>{Math.round(totals.kcal)} кал</strong> · Б {round1(totals.p)} · Ј{' '}
+              {round1(totals.c)} · М {round1(totals.f)}
+            </div>
+          )}
+
+          {/* ingredient picker */}
+          <div className="mp-picker">
+            {picked ? (
+              <div className="mp-picker__chosen">
+                <span className="mp-picker__name">{picked.name_mk}</span>
+                <Input
+                  value={grams}
+                  inputMode="decimal"
+                  onChange={(e) => setGrams(e.target.value)}
+                  placeholder="грами"
+                  style={{ width: 90 }}
+                />
+                <span className="mp-picker__unit">г</span>
+                <Button size="sm" onClick={addComponent}>
+                  Додади
+                </Button>
+                <button
+                  type="button"
+                  className="mp-iconbtn"
+                  title="Откажи"
+                  onClick={resetPicker}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : foodFormOpen ? (
+              <div className="mp-foodform">
+                <label className="mp-field">
+                  <span className="mp-field__label">Име на состојка</span>
+                  <Input
+                    placeholder="пр. Пилешки гради"
+                    value={foodForm.name}
+                    onChange={(e) => setFoodForm({ ...foodForm, name: e.target.value })}
+                  />
+                </label>
+                <p className="mp-foodform__hint">Вредности на 100 г</p>
+                <div className="mp-foodform__row">
+                  <label className="mp-field">
+                    <span className="mp-field__label">Калории (кал)</span>
+                    <Input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={foodForm.kcal}
+                      onChange={(e) => setFoodForm({ ...foodForm, kcal: e.target.value })}
+                    />
+                  </label>
+                  <label className="mp-field">
+                    <span className="mp-field__label">Протеини (г)</span>
+                    <Input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={foodForm.p}
+                      onChange={(e) => setFoodForm({ ...foodForm, p: e.target.value })}
+                    />
+                  </label>
+                  <label className="mp-field">
+                    <span className="mp-field__label">Јаглехидрати (г)</span>
+                    <Input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={foodForm.c}
+                      onChange={(e) => setFoodForm({ ...foodForm, c: e.target.value })}
+                    />
+                  </label>
+                  <label className="mp-field">
+                    <span className="mp-field__label">Масти (г)</span>
+                    <Input
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={foodForm.f}
+                      onChange={(e) => setFoodForm({ ...foodForm, f: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="u-row u-gap-sm">
+                  <Button size="sm" onClick={submitNewFood} disabled={!foodForm.name.trim() || savingFood}>
+                    {savingFood ? 'Се зачувува…' : 'Зачувај и додади'}
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setFoodFormOpen(false)}>
+                    Откажи
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="mp-foods__search">
+                  <Search size={14} className="mp-foods__searchicon" />
+                  <Input
+                    value={query}
+                    onChange={(e) => runSearch(e.target.value)}
+                    placeholder="Пребарај состојка…"
+                  />
+                </div>
+                {searching && <div className="mp-foods__empty">Пребарување…</div>}
+                {results.length > 0 && (
+                  <div className="mp-picker__results">
+                    {results.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className="mp-picker__result"
+                        onClick={() => {
+                          setPicked(f);
+                          setGrams('100');
+                        }}
+                      >
+                        {f.name_mk} <small>{f.kcal_per_100} кал/100г</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {showAddMissing && (
+                  <button
+                    type="button"
+                    className="mp-foods__addmissing"
+                    onClick={() => {
+                      setFoodForm({ name: query.trim(), kcal: '', p: '', c: '', f: '' });
+                      setFoodFormOpen(true);
+                    }}
+                  >
+                    <Plus size={14} /> Додади „{query.trim()}“ како нова состојка
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       </Modal>
@@ -648,6 +1198,7 @@ const MealPlansPage = () => {
 
   // drag & drop
   const [dragFood, setDragFood] = useState<Food | null>(null);
+  const [dragMeal, setDragMeal] = useState<MealTemplate | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
   );
@@ -738,29 +1289,54 @@ const MealPlansPage = () => {
   };
 
   const handleDragStart = (e: DragStartEvent) => {
-    const food = e.active.data.current?.food as Food | undefined;
-    setDragFood(food ?? null);
+    setDragFood((e.active.data.current?.food as Food | undefined) ?? null);
+    setDragMeal((e.active.data.current?.meal as MealTemplate | undefined) ?? null);
+  };
+
+  const clearDrag = () => {
+    setDragFood(null);
+    setDragMeal(null);
   };
 
   const handleDragEnd = async (e: DragEndEvent) => {
-    setDragFood(null);
+    clearDrag();
     const { active, over } = e;
     if (!over || !selectedPlan) return;
-    const food = active.data.current?.food as Food | undefined;
     const cell = over.data.current as CellDropData | undefined;
-    if (!food || !cell) return;
-    // Drop = add the food at a default 100 g (per-100 macros used as-is).
-    const res = await addItem({
-      plan_id: selectedPlan.id,
-      weekday: cell.weekday,
-      slot: cell.slot,
-      name: `${food.name_mk} 100 г`,
-      calories: Math.round(food.kcal_per_100),
-      protein_g: food.protein_per_100,
-      carbs_g: food.carbs_per_100,
-      fat_g: food.fat_per_100,
-    });
-    if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+    if (!cell) return;
+    const food = active.data.current?.food as Food | undefined;
+    const meal = active.data.current?.meal as MealTemplate | undefined;
+
+    if (meal) {
+      // Drop a whole saved meal → one row with its precomputed totals.
+      const res = await addItem({
+        plan_id: selectedPlan.id,
+        weekday: cell.weekday,
+        slot: cell.slot,
+        name: meal.name,
+        calories: meal.calories,
+        protein_g: meal.protein_g,
+        carbs_g: meal.carbs_g,
+        fat_g: meal.fat_g,
+      });
+      if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+      return;
+    }
+
+    if (food) {
+      // Drop = add the food at a default 100 g (per-100 macros used as-is).
+      const res = await addItem({
+        plan_id: selectedPlan.id,
+        weekday: cell.weekday,
+        slot: cell.slot,
+        name: `${food.name_mk} 100 г`,
+        calories: Math.round(food.kcal_per_100),
+        protein_g: food.protein_per_100,
+        carbs_g: food.carbs_per_100,
+        fat_g: food.fat_per_100,
+      });
+      if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+    }
   };
 
   const openAssign = async () => {
@@ -798,7 +1374,7 @@ const MealPlansPage = () => {
     return (
       <div
         className="mp-grid"
-        style={{ gridTemplateColumns: `108px repeat(${days.length}, minmax(0, 1fr))` }}
+        style={{ gridTemplateColumns: `92px repeat(${days.length}, minmax(116px, 1fr))` }}
       >
         <div className="mp-head mp-head__corner" />
         {days.map((w) => (
@@ -854,7 +1430,7 @@ const MealPlansPage = () => {
         sensors={sensors}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => setDragFood(null)}
+        onDragCancel={clearDrag}
       >
       <div className="mp-layout">
         {/* plan list */}
@@ -977,8 +1553,9 @@ const MealPlansPage = () => {
                 </div>
               </div>
 
-              <div className="mp-weeks">
-                {renderWeekGrid(WEEKDAYS)}
+              <div className="mp-workarea">
+                <div className="mp-weeks">{renderWeekGrid(WEEKDAYS)}</div>
+                <MealsSidebar />
               </div>
             </>
           )}
@@ -988,7 +1565,15 @@ const MealPlansPage = () => {
       {selectedPlan && <FoodsSidebar />}
 
       <DragOverlay dropAnimation={null}>
-        {dragFood ? (
+        {dragMeal ? (
+          <div className="mp-meal mp-meal--overlay">
+            <GripVertical size={13} className="mp-meal__grip" />
+            <div className="mp-meal__body">
+              <div className="mp-meal__name">{dragMeal.name}</div>
+              <div className="mp-meal__meta">{dragMeal.calories} кал</div>
+            </div>
+          </div>
+        ) : dragFood ? (
           <div className="mp-food mp-food--overlay">
             <GripVertical size={13} className="mp-food__grip" />
             <div className="mp-food__body">
