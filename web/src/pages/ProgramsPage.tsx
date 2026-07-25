@@ -38,11 +38,17 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   Button,
   Card,
+  Chip,
+  ConfirmDialog,
   EmptyState,
   Field,
+  IconButton,
   Input,
   Modal,
+  Select,
+  Skeleton,
   Spinner,
+  useToast,
 } from '../components/ui';
 import {
   PROGRAM_DAYS,
@@ -209,14 +215,13 @@ function ProgramModal({
           </div>
           <div className="pb-chiprow">
             {DIFFICULTIES.map((d) => (
-              <button
+              <Chip
                 key={d.value}
-                type="button"
-                className={`pb-chip${form.difficulty === d.value ? ' pb-chip--on' : ''}`}
+                selected={form.difficulty === d.value}
                 onClick={() => setForm((f) => ({ ...f, difficulty: d.value }))}
               >
                 {d.label}
-              </button>
+              </Chip>
             ))}
           </div>
         </div>
@@ -281,9 +286,7 @@ function ExercisePickerModal({
         />
         <div className="pb-picker">
           {filtered.length === 0 ? (
-            <div className="pb-empty-ex" style={{ padding: 'var(--space-md)' }}>
-              Нема пронајдени вежби.
-            </div>
+            <EmptyState compact title="Нема пронајдени вежби." />
           ) : (
             filtered.map((ex) => (
               <button
@@ -383,14 +386,9 @@ function DayExerciseRow({
           />
         </div>
       </div>
-      <button
-        type="button"
-        className="pb-iconbtn"
-        title="Отстрани"
-        onClick={() => onRemove(we)}
-      >
+      <IconButton size="sm" aria-label="Отстрани" title="Отстрани" onClick={() => onRemove(we)}>
         <X size={13} />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -441,6 +439,7 @@ function DayColumn({
 
 const ProgramsPage = () => {
   const { session } = useAuth();
+  const toast = useToast();
   const coachId = session?.user?.id ?? '';
 
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -461,6 +460,10 @@ const ProgramsPage = () => {
     editing: null,
   });
   const [picker, setPicker] = useState<{ open: boolean; day: number }>({ open: false, day: 1 });
+  const [confirmState, setConfirmState] = useState<{
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -523,17 +526,23 @@ const ProgramsPage = () => {
     void listExercises().then(setExercises);
   }, []);
 
-  const handleDeleteProgram = async (program: Program) => {
-    if (!window.confirm(`Избриши ја програмата „${program.name}“ и сите нејзини тренинзи?`)) return;
+  const doDeleteProgram = async (program: Program) => {
     const res = await deleteProgram(program.id);
-    if (!res.success) return window.alert(res.error ?? 'Не успеа бришењето.');
+    if (!res.success) return toast.error(res.error ?? 'Не успеа бришењето.');
     if (selectedId === program.id) setSelectedId(null);
     await loadPrograms();
   };
 
+  const handleDeleteProgram = (program: Program) => {
+    setConfirmState({
+      message: `Избриши ја програмата „${program.name}“ и сите нејзини тренинзи?`,
+      onConfirm: () => void doDeleteProgram(program),
+    });
+  };
+
   const handleDuplicateProgram = async (program: Program) => {
     const res = await duplicateProgram(program.id, coachId);
-    if (!res.success) return window.alert(res.error ?? 'Не успеа копирањето.');
+    if (!res.success) return toast.error(res.error ?? 'Не успеа копирањето.');
     await loadPrograms();
     if (res.program) setSelectedId(res.program.id);
   };
@@ -541,7 +550,7 @@ const ProgramsPage = () => {
   const dropExerciseOnDay = async (dayNumber: number, exercise: Exercise) => {
     if (!selectedId) return;
     const res = await addExerciseToDay(selectedId, dayNumber, exercise.id, coachId);
-    if (!res.success) return window.alert(res.error ?? 'Не успеа додавањето.');
+    if (!res.success) return toast.error(res.error ?? 'Не успеа додавањето.');
     await loadWeek(selectedId);
   };
 
@@ -592,7 +601,7 @@ const ProgramsPage = () => {
     );
     const res = await removeWorkoutExercise(we.id);
     if (!res.success) {
-      window.alert(res.error ?? 'Не успеа отстранувањето.');
+      toast.error(res.error ?? 'Не успеа отстранувањето.');
       if (selectedId) await loadWeek(selectedId);
     }
   };
@@ -622,7 +631,11 @@ const ProgramsPage = () => {
         <Card title="Програми" flush>
           <div className="pb-plist">
             {loadingPrograms ? (
-              <Spinner center label="Вчитување…" />
+              <div className="u-col u-gap-sm" aria-label="Вчитување…">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} variant="block" height={48} />
+                ))}
+              </div>
             ) : programs.length === 0 ? (
               <EmptyState
                 icon={<ClipboardList size={22} />}
@@ -646,30 +659,31 @@ const ProgramsPage = () => {
                       {p.is_starter ? ' · почетна' : ''}
                     </div>
                   </button>
-                  <button
-                    type="button"
-                    className="pb-iconbtn"
+                  <IconButton
+                    size="sm"
+                    aria-label="Измени"
                     title="Измени"
                     onClick={() => setProgramModal({ open: true, editing: p })}
                   >
                     <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="pb-iconbtn"
-                    title="Копирај програма"
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    aria-label="Дуплирај"
+                    title="Дуплирај"
                     onClick={() => handleDuplicateProgram(p)}
                   >
                     <CopyPlus size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="pb-iconbtn"
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    variant="danger"
+                    aria-label="Избриши"
                     title="Избриши"
                     onClick={() => handleDeleteProgram(p)}
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </IconButton>
                 </div>
               ))
             )}
@@ -748,8 +762,8 @@ const ProgramsPage = () => {
                           placeholder="Пребарај вежба…"
                         />
                       </div>
-                      <select
-                        className="pb-mgselect"
+                      <Select
+                        size="sm"
                         value={muscle}
                         onChange={(e) => setMuscle(e.target.value)}
                       >
@@ -759,11 +773,11 @@ const ProgramsPage = () => {
                             {m}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                     <div className="pb-exliblist">
                       {filteredExercises.length === 0 ? (
-                        <div className="pb-empty-ex">Нема пронајдени вежби.</div>
+                        <EmptyState compact title="Нема пронајдени вежби." />
                       ) : (
                         filteredExercises.map((ex) => (
                           <DraggableExercise key={ex.id} exercise={ex} />
@@ -806,6 +820,18 @@ const ProgramsPage = () => {
           setPicker((p) => ({ ...p, open: false }));
           void dropExerciseOnDay(picker.day, exercise);
         }}
+      />
+
+      <ConfirmDialog
+        open={confirmState != null}
+        title="Избриши програма"
+        message={confirmState?.message}
+        onConfirm={() => {
+          const c = confirmState;
+          setConfirmState(null);
+          c?.onConfirm();
+        }}
+        onClose={() => setConfirmState(null)}
       />
     </div>
   );

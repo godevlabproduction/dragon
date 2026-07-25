@@ -3,18 +3,21 @@
  * table; create / edit via a Modal form; delete with confirm.
  */
 
-import { useMemo, useState } from 'react';
-import { Dumbbell, Search, Plus, Pencil } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Dumbbell, Plus, Pencil, Upload, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { uploadToR2 } from '../lib/r2Upload';
 import {
   Card,
   Table,
   Badge,
   Button,
-  Input,
+  Chip,
+  ConfirmDialog,
   Field,
   Modal,
-  Spinner,
+  SearchInput,
+  Skeleton,
   EmptyState,
   type Column,
 } from '../components/ui';
@@ -27,6 +30,7 @@ import {
   type ExerciseInput,
   type Difficulty,
 } from '../lib/exercises';
+import './ExercisesPage.css';
 
 const emptyForm: ExerciseInput = {
   name_mk: '',
@@ -34,7 +38,7 @@ const emptyForm: ExerciseInput = {
   description_mk: null,
   muscle_groups: [],
   difficulty: 'beginner',
-  media_url: '',
+  video_url: null,
   thumbnail_url: null,
   is_starter_exercise: false,
 };
@@ -45,10 +49,78 @@ const toForm = (ex: ExerciseRow): ExerciseInput => ({
   description_mk: ex.description_mk,
   muscle_groups: ex.muscle_groups ?? [],
   difficulty: ex.difficulty,
-  media_url: ex.video_url || ex.youtube_url || '',
+  video_url: ex.video_url,
   thumbnail_url: ex.thumbnail_url,
   is_starter_exercise: ex.is_starter_exercise,
 });
+
+function MediaUploadField({
+  label,
+  kind,
+  accept,
+  value,
+  onChange,
+}: {
+  label: string;
+  kind: 'video' | 'thumbnail';
+  accept: string;
+  value: string | null;
+  onChange: (url: string | null) => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [pct, setPct] = useState(0);
+  const [err, setErr] = useState<string | null>(null);
+
+  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setErr(null);
+    setUploading(true);
+    setPct(0);
+    const res = await uploadToR2(f, kind, setPct);
+    setUploading(false);
+    if (res.success && res.url) onChange(res.url);
+    else setErr(res.error ?? 'Прикачувањето не успеа.');
+  };
+
+  return (
+    <div className="ex-upload">
+      <div className="ex-upload__label">{label}</div>
+      {value ? (
+        kind === 'video' ? (
+          <video className="ex-upload__preview" src={value} controls preload="metadata" />
+        ) : (
+          <img className="ex-upload__preview" src={value} alt="" />
+        )
+      ) : null}
+      <div className="u-row u-gap-sm" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <input ref={fileRef} type="file" accept={accept} hidden onChange={onPick} />
+        <Button
+          variant="secondary"
+          size="sm"
+          type="button"
+          leftIcon={<Upload size={15} />}
+          onClick={() => fileRef.current?.click()}
+          disabled={uploading}
+        >
+          {uploading
+            ? `Прикачување… ${pct}%`
+            : value
+              ? 'Замени'
+              : `Прикачи ${kind === 'video' ? 'видео' : 'слика'}`}
+        </Button>
+        {value && !uploading ? (
+          <Button variant="ghost" size="sm" type="button" leftIcon={<X size={15} />} onClick={() => onChange(null)}>
+            Отстрани
+          </Button>
+        ) : null}
+      </div>
+      {err ? <div className="ex-upload__err">{err}</div> : null}
+    </div>
+  );
+}
 
 const ExercisesPage = () => {
   const { session } = useAuth();
@@ -63,6 +135,7 @@ const ExercisesPage = () => {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -108,7 +181,6 @@ const ExercisesPage = () => {
     if (!form.name_mk.trim()) return setFormError('Внеси име на вежбата на македонски.');
     if (!form.name_en.trim()) return setFormError('Внеси име на вежбата на англиски.');
     if (form.muscle_groups.length === 0) return setFormError('Избери барем една мускулна група.');
-    if (!form.media_url.trim()) return setFormError('Внеси видео URL (YouTube или директен линк).');
     if (!session?.user?.id) return setFormError('Не си најавен.');
 
     const payload: ExerciseInput = {
@@ -116,7 +188,6 @@ const ExercisesPage = () => {
       name_mk: form.name_mk.trim(),
       name_en: form.name_en.trim(),
       description_mk: form.description_mk?.trim() || null,
-      thumbnail_url: form.thumbnail_url?.trim() || null,
     };
 
     setSaving(true);
@@ -135,9 +206,7 @@ const ExercisesPage = () => {
 
   const handleDelete = async () => {
     if (!editing) return;
-    if (!window.confirm(`Избриши ја вежбата „${editing.name_mk}“? Оваа акција не може да се врати.`)) {
-      return;
-    }
+    setConfirmDelete(false);
     setDeleting(true);
     setFormError(null);
     const result = await deleteExercise(editing.id);
@@ -222,23 +291,11 @@ const ExercisesPage = () => {
       </div>
 
       <div className="u-row u-wrap u-gap-md">
-        <div className="u-row u-grow" style={{ position: 'relative', minWidth: 240 }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--color-text-subtle)',
-              pointerEvents: 'none',
-            }}
-          />
-          <Input
+        <div className="u-grow" style={{ minWidth: 240 }}>
+          <SearchInput
             placeholder="Пребарај вежба…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ paddingLeft: 36 }}
           />
         </div>
         <select
@@ -262,7 +319,11 @@ const ExercisesPage = () => {
         </Card>
       ) : loading ? (
         <Card>
-          <Spinner center label="Се вчитуваат вежбите" />
+          <div className="u-col u-gap-lg" aria-label="Се вчитуваат вежбите">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} variant="line" height={16} width={`${100 - i * 8}%`} />
+            ))}
+          </div>
         </Card>
       ) : (
         <Card flush>
@@ -293,7 +354,11 @@ const ExercisesPage = () => {
         footer={
           <div className="u-row u-between" style={{ width: '100%' }}>
             {editing ? (
-              <Button variant="danger" onClick={handleDelete} disabled={saving || deleting}>
+              <Button
+                variant="danger"
+                onClick={() => setConfirmDelete(true)}
+                disabled={saving || deleting}
+              >
                 {deleting ? 'Се брише…' : 'Избриши'}
               </Button>
             ) : (
@@ -338,20 +403,15 @@ const ExercisesPage = () => {
           <div className="field">
             <label className="field__label">Мускулни групи</label>
             <div className="u-row u-wrap" style={{ gap: 8 }}>
-              {MUSCLE_GROUPS_MK.map((g) => {
-                const selected = form.muscle_groups.includes(g);
-                return (
-                  <Button
-                    key={g}
-                    type="button"
-                    size="sm"
-                    variant={selected ? 'primary' : 'secondary'}
-                    onClick={() => toggleMuscle(g)}
-                  >
-                    {g}
-                  </Button>
-                );
-              })}
+              {MUSCLE_GROUPS_MK.map((g) => (
+                <Chip
+                  key={g}
+                  selected={form.muscle_groups.includes(g)}
+                  onClick={() => toggleMuscle(g)}
+                >
+                  {g}
+                </Chip>
+              ))}
             </div>
           </div>
 
@@ -359,30 +419,30 @@ const ExercisesPage = () => {
             <label className="field__label">Тежина</label>
             <div className="u-row u-wrap" style={{ gap: 8 }}>
               {DIFFICULTY_OPTIONS.map((opt) => (
-                <Button
+                <Chip
                   key={opt.value}
-                  type="button"
-                  size="sm"
-                  variant={form.difficulty === opt.value ? 'primary' : 'secondary'}
+                  selected={form.difficulty === opt.value}
                   onClick={() => setForm((f) => ({ ...f, difficulty: opt.value as Difficulty }))}
                 >
                   {opt.label}
-                </Button>
+                </Chip>
               ))}
             </div>
           </div>
 
-          <Field
-            label="Видео URL"
-            value={form.media_url}
-            onChange={(e) => setForm((f) => ({ ...f, media_url: e.target.value }))}
-            placeholder="YouTube линк или .mp4 / r2.dev линк"
+          <MediaUploadField
+            label="Демо видео"
+            kind="video"
+            accept="video/*"
+            value={form.video_url}
+            onChange={(url) => setForm((f) => ({ ...f, video_url: url }))}
           />
-          <Field
-            label="Слика URL"
-            value={form.thumbnail_url ?? ''}
-            onChange={(e) => setForm((f) => ({ ...f, thumbnail_url: e.target.value }))}
-            placeholder="Незадолжително"
+          <MediaUploadField
+            label="Слика (незадолжително)"
+            kind="thumbnail"
+            accept="image/*"
+            value={form.thumbnail_url}
+            onChange={(url) => setForm((f) => ({ ...f, thumbnail_url: url }))}
           />
 
           <label className="u-row u-gap-sm" style={{ cursor: 'pointer', alignItems: 'center' }}>
@@ -399,6 +459,18 @@ const ExercisesPage = () => {
           )}
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Избриши вежба"
+        message={
+          editing
+            ? `Избриши ја вежбата „${editing.name_mk}“? Оваа акција не може да се врати.`
+            : ''
+        }
+        onConfirm={handleDelete}
+        onClose={() => setConfirmDelete(false)}
+      />
     </div>
   );
 };

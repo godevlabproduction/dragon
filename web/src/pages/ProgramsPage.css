@@ -44,6 +44,11 @@
   text-align: left;
   cursor: pointer;
 }
+.pb-prow__body:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
 .pb-prow__name {
   font-weight: 600;
   font-size: var(--fs-md);
@@ -128,14 +133,6 @@
   color: var(--color-text);
   font-size: var(--fs-sm);
 }
-.pb-mgselect {
-  padding: 7px 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--fs-sm);
-}
 .pb-exliblist {
   display: flex;
   flex-direction: column;
@@ -177,7 +174,7 @@
   white-space: nowrap;
 }
 .pb-exlib__meta {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-text-subtle);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,7 +231,7 @@
   border-radius: var(--radius-full);
   background: var(--color-primary-soft);
   color: var(--color-primary-active);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -338,30 +335,6 @@
   white-space: nowrap;
 }
 
-/* shared icon button */
-.pb-iconbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-subtle);
-}
-.pb-iconbtn:hover {
-  background: var(--color-border);
-  color: var(--color-text);
-}
-
-.pb-empty-ex {
-  color: var(--color-text-subtle);
-  font-size: var(--fs-sm);
-  padding: var(--space-md);
-  text-align: center;
-}
-
 /* ---- exercise picker (modal) ---- */
 .pb-picker {
   border: 1px solid var(--color-border);
@@ -385,6 +358,10 @@
 .pb-picker__row:hover {
   background: var(--color-surface-alt);
 }
+.pb-picker__row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .pb-picker__meta {
   font-size: var(--fs-xs);
   color: var(--color-text-subtle);
@@ -405,20 +382,6 @@
   display: flex;
   gap: var(--space-sm);
   flex-wrap: wrap;
-}
-.pb-chip {
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.pb-chip--on {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-active);
 }
 .pb-check {
   display: flex;

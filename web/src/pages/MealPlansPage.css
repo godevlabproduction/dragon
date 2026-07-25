@@ -28,6 +28,9 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+.mp-prow:hover {
+  border-color: var(--color-border-strong);
+}
 .mp-prow--active {
   border-color: var(--color-primary);
   background: var(--color-primary-softer);
@@ -39,6 +42,11 @@
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+.mp-prow__body:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
 }
 .mp-prow__name {
   font-weight: 600;
@@ -69,14 +77,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-}
-.mp-select {
-  padding: 7px 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--fs-sm);
 }
 .mp-toolbar__label {
   font-size: var(--fs-xs);
@@ -176,6 +176,10 @@
   background: var(--color-primary-soft);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
+.mp-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .mp-item__name {
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -191,31 +195,22 @@
   color: var(--color-primary-active);
   font-variant-numeric: tabular-nums;
 }
+/* extends the shared .icon-btn: floats top-right, revealed on card hover */
 .mp-item__del {
   position: absolute;
   top: 3px;
   right: 3px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 20px;
   height: 20px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-subtle);
   opacity: 0;
   transition:
     opacity 0.12s ease,
     background-color 0.12s ease,
     color 0.12s ease;
 }
-.mp-item:hover .mp-item__del {
+.mp-item:hover .mp-item__del,
+.mp-item__del:focus-visible {
   opacity: 1;
-}
-.mp-item__del:hover {
-  background: var(--color-danger-soft, #fee2e2);
-  color: var(--color-danger, #dc2626);
 }
 
 /* meal edit form (inside popup modal) */
@@ -227,21 +222,6 @@
 .mp-add__seg {
   display: flex;
   gap: 4px;
-}
-.mp-add__segbtn {
-  flex: 1;
-  padding: 4px 6px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.mp-add__segbtn--on {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-active);
 }
 .mp-add__macros {
   display: grid;
@@ -276,7 +256,7 @@
   color: var(--color-text-subtle);
 }
 .mp-add__computed {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-primary-active);
   font-variant-numeric: tabular-nums;
 }
@@ -285,7 +265,7 @@
   gap: 4px;
 }
 .mp-add__err {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-danger);
 }
 
@@ -505,7 +485,7 @@
   min-width: 0;
 }
 .mp-food__name {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--color-text);
   line-height: 1.25;
@@ -516,7 +496,7 @@
   word-break: break-word;
 }
 .mp-food__meta {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   color: var(--color-text-subtle);
   font-variant-numeric: tabular-nums;
   margin-top: 1px;
@@ -622,28 +602,6 @@
   color: var(--color-text-subtle);
   margin-top: 1px;
   font-variant-numeric: tabular-nums;
-}
-
-/* shared small icon button (meal delete, ingredient remove) */
-.mp-iconbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  min-width: 30px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text-subtle);
-  cursor: pointer;
-  transition:
-    color 0.12s ease,
-    border-color 0.12s ease,
-    background-color 0.12s ease;
-}
-.mp-iconbtn:hover {
-  color: var(--color-danger, #dc2626);
-  border-color: var(--color-danger, #dc2626);
 }
 
 /* ---- meal builder modal ---- */

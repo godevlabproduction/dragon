@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Trash2, Plus, Users, Rss, UserPlus, UserMinus } from 'lucide-react';
-import { Button, Card, Field, Modal, EmptyState, Spinner, Badge } from '../components/ui';
+import { Button, Card, Field, Modal, EmptyState, Spinner, Badge, Tabs, Textarea, useToast } from '../components/ui';
 import {
   useCoachFeed,
   useGroups,
@@ -35,6 +35,7 @@ const Avatar = ({ name, url }: { name: string; url: string | null }) => (
 
 const FeedTab = () => {
   const { posts, loading, createPost, deletePost } = useCoachFeed();
+  const toast = useToast();
   const [content, setContent] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,6 +49,7 @@ const FeedTab = () => {
     if (res.success) {
       setContent('');
       setImageUrl('');
+      toast.success('Објавата е споделена.');
     } else {
       setErr(res.error ?? 'Грешка при објавување.');
     }
@@ -58,7 +60,8 @@ const FeedTab = () => {
     <div className="feed-grid">
       <Card title="Нова објава">
         <div className="composer-fields">
-          <textarea
+          <Textarea
+            rows={4}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             placeholder="Сподели известување со сите клиенти…"
@@ -290,14 +293,14 @@ const FeedPage = () => {
         <p className="u-muted">Објави за клиентите и управување со групи.</p>
       </div>
 
-      <div className="tabs">
-        <button className={`tabs__btn ${tab === 'feed' ? 'is-active' : ''}`} onClick={() => setTab('feed')}>
-          Феед
-        </button>
-        <button className={`tabs__btn ${tab === 'groups' ? 'is-active' : ''}`} onClick={() => setTab('groups')}>
-          Групи
-        </button>
-      </div>
+      <Tabs
+        items={[
+          { key: 'feed', label: 'Феед' },
+          { key: 'groups', label: 'Групи' },
+        ]}
+        active={tab}
+        onChange={(k) => setTab(k as 'feed' | 'groups')}
+      />
 
       {tab === 'feed' ? <FeedTab /> : <GroupsTab />}
     </div>

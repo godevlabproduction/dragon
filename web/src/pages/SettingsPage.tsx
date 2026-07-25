@@ -41,7 +41,7 @@ const SettingsPage = () => {
         <p className="u-muted">Твојот профил и апликацијата.</p>
       </div>
 
-      <div style={{ maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 'var(--space-xl)' }}>
+      <div style={{ maxWidth: 'var(--measure-form)', display: 'flex', flexDirection: 'column', gap: 'var(--space-xl)' }}>
         <Card title="Профил">
           <div className="u-row u-gap-lg" style={{ marginBottom: 'var(--space-lg)' }}>
             <span

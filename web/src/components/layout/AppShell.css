@@ -229,3 +229,37 @@
     display: none;
   }
 }
+
+/* ---------------- Responsive: force the icon-only rail ---------------- */
+@media (max-width: 768px) {
+  .shell__sidebar {
+    width: 64px;
+  }
+  .shell__main {
+    margin-left: 64px;
+  }
+  .shell__brand {
+    padding: 0;
+    justify-content: center;
+  }
+  .shell__brand-word {
+    display: none;
+  }
+  .shell__nav {
+    padding: var(--space-lg) 10px;
+  }
+  .shell__nav-link {
+    justify-content: center;
+    gap: 0;
+    padding: 10px 0;
+  }
+  .shell__nav-link span {
+    display: none;
+  }
+  .shell__sidebar-foot {
+    display: none;
+  }
+  .shell__content {
+    padding: var(--space-lg);
+  }
+}

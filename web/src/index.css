@@ -31,6 +31,8 @@
   --color-warning: #d97706;
   --color-warning-soft: #fef3c7;
   --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-active: #991b1b;
   --color-danger-soft: #fee2e2;
   --color-info: #0284c7;
   --color-info-soft: #e0f2fe;
@@ -58,17 +60,24 @@
   /* Type */
   --font-heading: 'Montserrat', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
+  --fs-2xs: 11px;
   --fs-xs: 12px;
   --fs-sm: 13px;
   --fs-md: 14px;
   --fs-lg: 16px;
   --fs-xl: 20px;
   --fs-2xl: 26px;
+  --fs-stat: 28px;
+
+  /* Focus */
+  --focus-ring: 0 0 0 3px var(--color-primary-soft);
 
   /* Layout */
   --sidebar-width: 248px;
   --topbar-height: 64px;
   --content-max-width: 1360px;
+  --measure-form: 560px;
+  --measure-feed: 720px;
 }
 
 /* --------------------------- Reset --------------------------- */
@@ -141,8 +150,8 @@ table {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-primary-light);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* ------------------------- Utilities ------------------------- */

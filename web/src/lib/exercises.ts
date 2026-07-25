@@ -1,8 +1,8 @@
 /**
  * exercises.ts — CRUD hook over the `exercises` library (same table + RLS as
- * the mobile trainer mode). Handles the youtube_url / video_url CHECK
- * constraint client-side (a YouTube link goes to youtube_url, a direct
- * .mp4 / r2.dev link goes to video_url).
+ * the mobile trainer mode). Videos are uploaded to Cloudflare R2 and stored as
+ * `video_url` (an R2 public URL); `youtube_url` is no longer used and is always
+ * cleared on save.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -31,8 +31,8 @@ export interface ExerciseInput {
   description_mk: string | null;
   muscle_groups: string[];
   difficulty: Difficulty;
-  /** Raw single URL field from the form — split into youtube/video below. */
-  media_url: string;
+  /** R2 public URL of the uploaded demo video (null = no video yet). */
+  video_url: string | null;
   thumbnail_url: string | null;
   is_starter_exercise: boolean;
 }
@@ -58,21 +58,10 @@ export const DIFFICULTY_OPTIONS: { value: Difficulty; label: string }[] = [
 export const difficultyLabel = (value: Difficulty): string =>
   DIFFICULTY_OPTIONS.find((o) => o.value === value)?.label ?? value;
 
-const isDirectVideoUrl = (url: string): boolean => url.endsWith('.mp4') || url.includes('r2.dev');
-
 interface Result {
   success: boolean;
   error?: string;
 }
-
-/** Map the single form URL into { video_url, youtube_url } per the DB CHECK. */
-const splitMediaUrl = (raw: string): { video_url: string | null; youtube_url: string | null } => {
-  const trimmed = raw.trim();
-  if (!trimmed) return { video_url: null, youtube_url: null };
-  return isDirectVideoUrl(trimmed)
-    ? { video_url: trimmed, youtube_url: null }
-    : { video_url: null, youtube_url: trimmed };
-};
 
 export const useExercises = () => {
   const [exercises, setExercises] = useState<ExerciseRow[]>([]);
@@ -103,19 +92,17 @@ export const useExercises = () => {
   }, [refetch]);
 
   const createExercise = async (input: ExerciseInput, createdBy: string): Promise<Result> => {
-    const { media_url, ...rest } = input;
     const { error: insertError } = await supabase
       .from('exercises')
-      .insert({ ...rest, ...splitMediaUrl(media_url), created_by: createdBy });
+      .insert({ ...input, youtube_url: null, created_by: createdBy });
     if (!insertError) await refetch();
     return { success: !insertError, error: insertError?.message };
   };
 
   const updateExercise = async (id: string, input: ExerciseInput): Promise<Result> => {
-    const { media_url, ...rest } = input;
     const { error: updateError } = await supabase
       .from('exercises')
-      .update({ ...rest, ...splitMediaUrl(media_url) })
+      .update({ ...input, youtube_url: null })
       .eq('id', id);
     if (!updateError) await refetch();
     return { success: !updateError, error: updateError?.message };

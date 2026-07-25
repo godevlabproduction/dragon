@@ -6,7 +6,7 @@
  */
 
 import { Bell, Heart, MessageSquare, UserPlus, CheckCheck, Megaphone, Users } from 'lucide-react';
-import { Card, Button, EmptyState, Spinner } from '../components/ui';
+import { Card, Button, EmptyState, Spinner, useToast } from '../components/ui';
 import { useNotifications, type AppNotification, type NotificationActor } from '../lib/notifications';
 import './NotificationsPage.css';
 
@@ -67,6 +67,12 @@ const textFor = (n: AppNotification) => {
 
 const NotificationsPage = () => {
   const { notifications, unreadCount, loading, markAllRead } = useNotifications();
+  const toast = useToast();
+
+  const handleMarkAllRead = async () => {
+    await markAllRead();
+    toast.success('Сите известувања се означени како прочитани.');
+  };
 
   return (
     <div className="page">
@@ -82,7 +88,7 @@ const NotificationsPage = () => {
             variant="secondary"
             size="sm"
             leftIcon={<CheckCheck size={15} />}
-            onClick={markAllRead}
+            onClick={handleMarkAllRead}
             disabled={unreadCount === 0}
           >
             Означи ги сите ({unreadCount})

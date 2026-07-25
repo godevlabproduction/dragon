@@ -6,8 +6,8 @@
 
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users, Search } from 'lucide-react';
-import { Card, Table, Badge, Input, Spinner, EmptyState, type Column } from '../components/ui';
+import { Users } from 'lucide-react';
+import { Card, Table, Badge, SearchInput, Skeleton, EmptyState, type Column } from '../components/ui';
 import { useClients, type ClientRow } from '../lib/clients';
 
 const daysSince = (iso: string): number => {
@@ -93,23 +93,11 @@ const ClientsPage = () => {
             {loading ? 'Се вчитува…' : `${clients.length} клиенти`}
           </p>
         </div>
-        <div className="u-row" style={{ position: 'relative', minWidth: 260 }}>
-          <Search
-            size={16}
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--color-text-subtle)',
-              pointerEvents: 'none',
-            }}
-          />
-          <Input
+        <div style={{ minWidth: 260 }}>
+          <SearchInput
             placeholder="Пребарај по име или е-пошта…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ paddingLeft: 36 }}
           />
         </div>
       </div>
@@ -120,7 +108,11 @@ const ClientsPage = () => {
         </Card>
       ) : loading ? (
         <Card>
-          <Spinner center label="Се вчитуваат клиентите" />
+          <div className="u-col u-gap-lg" aria-label="Се вчитуваат клиентите">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} variant="line" height={16} width={`${100 - i * 8}%`} />
+            ))}
+          </div>
         </Card>
       ) : (
         <Card flush>

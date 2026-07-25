@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { IconButton } from './IconButton';
 
 export interface ModalProps {
   open: boolean;
@@ -39,9 +40,9 @@ export const Modal: React.FC<ModalProps> = ({ open, onClose, title, footer, chil
       >
         <header className="modal__header">
           {title ? <h2 className="modal__title">{title}</h2> : <span />}
-          <button className="modal__close" onClick={onClose} aria-label="Затвори">
+          <IconButton aria-label="Затвори" onClick={onClose}>
             <X size={18} />
-          </button>
+          </IconButton>
         </header>
         <div className="modal__body">{children}</div>
         {footer && <footer className="modal__footer">{footer}</footer>}

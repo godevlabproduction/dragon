@@ -29,7 +29,7 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
-import { Card, Button, Badge, Spinner, EmptyState } from '../components/ui';
+import { Card, Button, Badge, ConfirmDialog, Spinner, EmptyState, useToast } from '../components/ui';
 import {
   useClientDetail,
   assignProgram,
@@ -93,11 +93,18 @@ const ClientDetailPage = () => {
     recentWorkouts,
   } = data;
 
+  const toast = useToast();
   const [selectedProgram, setSelectedProgram] = useState('');
   const [selectedMeal, setSelectedMeal] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    message: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Keep the note textarea in sync when the plan (re)loads.
   useEffect(() => {
@@ -127,9 +134,8 @@ const ClientDetailPage = () => {
 
   /* -------------------------- actions -------------------------- */
 
-  const handleAssignProgram = async () => {
+  const doAssignProgram = async () => {
     if (!selectedProgram || !coachId) return;
-    if (currentPlan && !window.confirm('Клиентот веќе има план за оваа недела. Замени го?')) return;
     setBusy('program');
     setActionError(null);
     const result = await assignProgram(id, selectedProgram, coachId, currentPlan?.id);
@@ -142,6 +148,20 @@ const ClientDetailPage = () => {
     }
   };
 
+  const handleAssignProgram = () => {
+    if (!selectedProgram || !coachId) return;
+    if (currentPlan) {
+      setConfirmState({
+        message: 'Клиентот веќе има план за оваа недела. Замени го?',
+        confirmLabel: 'Замени',
+        danger: false,
+        onConfirm: () => void doAssignProgram(),
+      });
+      return;
+    }
+    void doAssignProgram();
+  };
+
   const handleSaveNote = async () => {
     if (!currentPlan) return;
     setBusy('note');
@@ -149,15 +169,15 @@ const ClientDetailPage = () => {
     const result = await saveCoachNote(currentPlan.id, note);
     setBusy(null);
     if (result.success) {
+      toast.success('Забелешката е зачувана.');
       await refetch();
     } else {
       setActionError(result.error ?? 'Не успеа зачувувањето на забелешката.');
     }
   };
 
-  const handleAssignMeal = async () => {
+  const doAssignMeal = async () => {
     if (!selectedMeal || !coachId) return;
-    if (mealAssignment && !window.confirm('Клиентот веќе има план за исхрана. Замени го?')) return;
     setBusy('meal');
     setActionError(null);
     const result = await assignMealPlan(selectedMeal, id, coachId);
@@ -170,9 +190,22 @@ const ClientDetailPage = () => {
     }
   };
 
-  const handleUnassignMeal = async () => {
+  const handleAssignMeal = () => {
+    if (!selectedMeal || !coachId) return;
+    if (mealAssignment) {
+      setConfirmState({
+        message: 'Клиентот веќе има план за исхрана. Замени го?',
+        confirmLabel: 'Замени',
+        danger: false,
+        onConfirm: () => void doAssignMeal(),
+      });
+      return;
+    }
+    void doAssignMeal();
+  };
+
+  const doUnassignMeal = async () => {
     if (!mealAssignment) return;
-    if (!window.confirm('Отстрани го планот за исхрана од клиентот?')) return;
     setBusy('meal');
     setActionError(null);
     const result = await unassignMealPlan(id);
@@ -182,6 +215,15 @@ const ClientDetailPage = () => {
     } else {
       setActionError(result.error ?? 'Не успеа отстранувањето на планот.');
     }
+  };
+
+  const handleUnassignMeal = () => {
+    if (!mealAssignment) return;
+    setConfirmState({
+      message: 'Отстрани го планот за исхрана од клиентот?',
+      confirmLabel: 'Отстрани',
+      onConfirm: () => void doUnassignMeal(),
+    });
   };
 
   /* -------------------------- render -------------------------- */
@@ -407,7 +449,7 @@ const ClientDetailPage = () => {
             </div>
           </div>
         ) : (
-          <p className="u-muted">Нема мерења на тежина.</p>
+          <EmptyState compact title="Нема мерења на тежина." />
         )}
       </Card>
 
@@ -448,7 +490,7 @@ const ClientDetailPage = () => {
             })}
           </div>
         ) : (
-          <p className="u-muted">Нема внесени мерења.</p>
+          <EmptyState compact title="Нема внесени мерења." />
         )}
       </Card>
 
@@ -461,7 +503,7 @@ const ClientDetailPage = () => {
         }
       >
         {photos.length === 0 ? (
-          <p className="u-muted">Нема фотографии.</p>
+          <EmptyState compact title="Нема фотографии." />
         ) : (
           <div
             style={{
@@ -522,7 +564,7 @@ const ClientDetailPage = () => {
         }
       >
         {sortedPrs.length === 0 ? (
-          <p className="u-muted">Нема рекорди.</p>
+          <EmptyState compact title="Нема рекорди." />
         ) : (
           <div className="u-col">
             {sortedPrs.map((pr, i) => (
@@ -558,7 +600,7 @@ const ClientDetailPage = () => {
         }
       >
         {recentWorkouts.length === 0 ? (
-          <p className="u-muted">Нема тренинзи.</p>
+          <EmptyState compact title="Нема тренинзи." />
         ) : (
           <div className="u-col">
             {recentWorkouts.map((w, i) => (
@@ -582,6 +624,19 @@ const ClientDetailPage = () => {
           </div>
         )}
       </Card>
+
+      <ConfirmDialog
+        open={confirmState != null}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger ?? true}
+        onConfirm={() => {
+          const c = confirmState;
+          setConfirmState(null);
+          c?.onConfirm();
+        }}
+        onClose={() => setConfirmState(null)}
+      />
     </div>
   );
 };

@@ -29,6 +29,7 @@ export interface MealTemplate {
   carbs_g: number | null;
   fat_g: number | null;
   components: MealComponent[];
+  prep_notes: string | null;
   created_at: string;
 }
 
@@ -39,6 +40,7 @@ export interface MealTemplateInput {
   carbs_g: number | null;
   fat_g: number | null;
   components: MealComponent[];
+  prep_notes: string | null;
 }
 
 interface MutationResult {
@@ -68,6 +70,7 @@ export async function createMealTemplate(
       carbs_g: input.carbs_g,
       fat_g: input.fat_g,
       components: input.components,
+      prep_notes: input.prep_notes,
     })
     .select()
     .single();
@@ -88,6 +91,7 @@ export async function updateMealTemplate(
       carbs_g: patch.carbs_g,
       fat_g: patch.fat_g,
       components: patch.components,
+      prep_notes: patch.prep_notes,
       updated_at: new Date().toISOString(),
     })
     .eq('id', id);

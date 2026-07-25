@@ -21,56 +21,17 @@
   object-fit: cover;
 }
 
-.tabs {
-  display: inline-flex;
-  gap: var(--space-xs);
-  padding: 4px;
-  background: var(--color-surface-alt);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-}
-.tabs__btn {
-  border: none;
-  background: transparent;
-  padding: 6px var(--space-lg);
-  border-radius: var(--radius-full);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  color: var(--color-text-muted);
-}
-.tabs__btn.is-active {
-  background: var(--color-surface);
-  color: var(--color-primary-active);
-  box-shadow: var(--shadow-sm);
-}
-
 .feed-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
-  max-width: 720px;
+  max-width: var(--measure-feed);
 }
 
 .composer-fields {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-}
-.composer-fields textarea {
-  width: 100%;
-  min-height: 88px;
-  resize: vertical;
-  padding: var(--space-md);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  font-family: inherit;
-  font-size: var(--fs-md);
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-.composer-fields textarea:focus {
-  outline: none;
-  border-color: var(--color-primary);
 }
 
 .post {

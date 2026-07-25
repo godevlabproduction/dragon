@@ -39,6 +39,9 @@ export interface ChatMessage {
   recipient_id: string;
   content: string;
   image_url: string | null;
+  media_url: string | null;
+  media_type: 'image' | 'audio' | 'video' | null;
+  media_meta: Record<string, unknown> | null;
   card: ShareCard | null;
   read_at: string | null;
   created_at: string;
@@ -239,6 +242,38 @@ export const useThread = (conversationId: string | null) => {
     [coachId, conversationId]
   );
 
+  // Send an uploaded media attachment (audio / image / video), optional caption.
+  const sendMedia = useCallback(
+    async (
+      media: { media_url: string; media_type: 'image' | 'audio' | 'video'; media_meta?: Record<string, unknown> },
+      caption?: string,
+    ): Promise<{ success: boolean; error?: string }> => {
+      if (!coachId || !conversationId || !recipientRef.current) {
+        return { success: false, error: 'Недостасуваат податоци.' };
+      }
+      const { data, error: sendError } = await supabase
+        .from('messages')
+        .insert({
+          conversation_id: conversationId,
+          sender_id: coachId,
+          recipient_id: recipientRef.current,
+          content: caption?.trim() || '',
+          media_url: media.media_url,
+          media_type: media.media_type,
+          media_meta: media.media_meta ?? null,
+        })
+        .select()
+        .single();
+      if (sendError) {
+        console.error('Грешка при праќање медиум:', sendError.message);
+        return { success: false, error: sendError.message };
+      }
+      setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data as ChatMessage]));
+      return { success: true };
+    },
+    [coachId, conversationId],
+  );
+
   const markRead = useCallback(async () => {
     if (!conversationId || !coachId) return;
     await supabase.from('conversations').update({ unread_count_trainer: 0 }).eq('id', conversationId);
@@ -250,5 +285,5 @@ export const useThread = (conversationId: string | null) => {
       .is('read_at', null);
   }, [conversationId, coachId]);
 
-  return { messages, loading, error, send, markRead };
+  return { messages, loading, error, send, sendMedia, markRead };
 };

@@ -1,0 +1,24 @@
+/* ExercisesPage — media upload field in the create/edit modal */
+.ex-upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.ex-upload__label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.ex-upload__preview {
+  width: 100%;
+  max-width: 320px;
+  max-height: 200px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: #000;
+  object-fit: contain;
+}
+.ex-upload__err {
+  font-size: var(--fs-sm);
+  color: var(--color-danger);
+}

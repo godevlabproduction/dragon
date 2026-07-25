@@ -7,9 +7,22 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MessageCircle, Send, Trophy, Dumbbell, Scale, Ruler, TrendingUp, Award } from 'lucide-react';
-import { Button, Input, EmptyState, Spinner } from '../components/ui';
+import {
+  MessageCircle,
+  Send,
+  Trophy,
+  Dumbbell,
+  Scale,
+  Ruler,
+  TrendingUp,
+  Award,
+  Paperclip,
+  Mic,
+  Square,
+} from 'lucide-react';
+import { Button, IconButton, Input, EmptyState, Spinner, useToast } from '../components/ui';
 import { useConversations, useThread, type ConversationSummary, type ShareCard, type ChatMessage } from '../lib/chat';
+import { uploadChatMedia } from '../lib/chatMedia';
 import { useAuth } from '../contexts/AuthContext';
 import './InboxPage.css';
 
@@ -124,10 +137,17 @@ const Avatar = ({ name, url }: { name: string; url: string | null }) => (
 const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => {
   const { session } = useAuth();
   const coachId = session?.user?.id;
-  const { messages, loading, send, markRead } = useThread(conversation.id);
+  const { messages, loading, send, sendMedia, markRead } = useThread(conversation.id);
+  const toast = useToast();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const recStartRef = useRef<number>(0);
 
   // Clear the unread counter when the thread is opened.
   useEffect(() => {
@@ -149,6 +169,58 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
     setSending(false);
   };
 
+  const uploadAndSend = async (file: Blob, opts?: { name?: string; durationMs?: number }) => {
+    if (!coachId || uploading) return;
+    setUploading(true);
+    const up = await uploadChatMedia(file, coachId, opts);
+    if (up.success && up.media) {
+      const res = await sendMedia(
+        { ...up.media, media_meta: up.media.media_meta as Record<string, unknown> },
+        draft.trim() || undefined,
+      );
+      if (res.success) setDraft('');
+      else toast.error(res.error ?? 'Праќањето не успеа.');
+    } else {
+      toast.error(up.error ?? 'Прикачувањето не успеа.');
+    }
+    setUploading(false);
+  };
+
+  const onPickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) await uploadAndSend(f, { name: f.name });
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (e) => {
+        if (e.data.size) chunksRef.current.push(e.data);
+      };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || 'audio/webm' });
+        const durationMs = Date.now() - recStartRef.current;
+        await uploadAndSend(blob, { name: 'audio.webm', durationMs });
+      };
+      recStartRef.current = Date.now();
+      mr.start();
+      recRef.current = mr;
+      setRecording(true);
+    } catch {
+      toast.error('Не може да се пристапи до микрофонот.');
+    }
+  };
+
+  const stopRecording = () => {
+    recRef.current?.stop();
+    recRef.current = null;
+    setRecording(false);
+  };
+
   return (
     <section className="inbox__thread">
       <header className="inbox__thread-head">
@@ -168,8 +240,17 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
                   <ShareCardSummary card={m.card} />
                 ) : (
                   <>
-                    {m.content}
-                    {m.image_url && <img className="msg__img" src={m.image_url} alt="" />}
+                    {m.media_type === 'image' && m.media_url && (
+                      <img className="msg__img" src={m.media_url} alt="" />
+                    )}
+                    {m.media_type === 'video' && m.media_url && (
+                      <video className="msg__video" src={m.media_url} controls preload="metadata" />
+                    )}
+                    {m.media_type === 'audio' && m.media_url && (
+                      <audio className="msg__audio" src={m.media_url} controls preload="metadata" />
+                    )}
+                    {!m.media_url && m.image_url && <img className="msg__img" src={m.image_url} alt="" />}
+                    {m.content && <div className="msg__text">{m.content}</div>}
                   </>
                 )}
                 <span className="msg__time">{timeShort(m.created_at)}</span>
@@ -180,6 +261,33 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
       </div>
 
       <div className="inbox__composer">
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*,video/*"
+          hidden
+          onChange={onPickFile}
+        />
+        <IconButton
+          size="lg"
+          className="inbox__composer-btn"
+          aria-label="Прикачи слика или видео"
+          title="Прикачи слика или видео"
+          onClick={() => fileRef.current?.click()}
+          disabled={uploading || recording}
+        >
+          <Paperclip size={18} />
+        </IconButton>
+        <IconButton
+          size="lg"
+          className={`inbox__composer-btn${recording ? ' is-recording' : ''}`}
+          aria-label={recording ? 'Запри снимање' : 'Сними аудио порака'}
+          title={recording ? 'Запри снимање' : 'Сними аудио порака'}
+          onClick={recording ? stopRecording : startRecording}
+          disabled={uploading}
+        >
+          {recording ? <Square size={18} /> : <Mic size={18} />}
+        </IconButton>
         <Input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -189,10 +297,11 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
               void onSend();
             }
           }}
-          placeholder="Напиши порака…"
+          placeholder={recording ? 'Снимање…' : uploading ? 'Прикачување…' : 'Напиши порака…'}
           aria-label="Порака"
+          disabled={recording}
         />
-        <Button onClick={onSend} disabled={!draft.trim() || sending} leftIcon={<Send size={16} />}>
+        <Button onClick={onSend} disabled={!draft.trim() || sending || uploading} leftIcon={<Send size={16} />}>
           Прати
         </Button>
       </div>

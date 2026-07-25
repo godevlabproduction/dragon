@@ -33,3 +33,30 @@ export type { EmptyStateProps } from './EmptyState';
 
 export { Badge, Pill } from './Badge';
 export type { BadgeProps, BadgeTone } from './Badge';
+
+export { Select } from './Select';
+export type { SelectProps } from './Select';
+
+export { SearchInput } from './SearchInput';
+export type { SearchInputProps } from './SearchInput';
+
+export { Textarea } from './Textarea';
+export type { TextareaProps } from './Textarea';
+
+export { IconButton } from './IconButton';
+export type { IconButtonProps } from './IconButton';
+
+export { Skeleton } from './Skeleton';
+export type { SkeletonProps } from './Skeleton';
+
+export { Chip } from './Chip';
+export type { ChipProps } from './Chip';
+
+export { Tabs } from './Tabs';
+export type { TabItem, TabsProps } from './Tabs';
+
+export { ConfirmDialog } from './ConfirmDialog';
+export type { ConfirmDialogProps } from './ConfirmDialog';
+
+export { ToastProvider, useToast } from './Toast';
+export type { ToastApi } from './Toast';

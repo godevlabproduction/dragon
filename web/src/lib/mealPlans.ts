@@ -49,6 +49,7 @@ export interface MealPlanItem {
   carbs_g: number | null;
   fat_g: number | null;
   notes: string | null;
+  prep_notes: string | null;
   sort_order: number;
   created_at: string;
 }
@@ -68,6 +69,7 @@ export interface AddItemInput {
   carbs_g?: number | null;
   fat_g?: number | null;
   notes?: string | null;
+  prep_notes?: string | null;
 }
 
 export const useMealPlanBuilder = () => {

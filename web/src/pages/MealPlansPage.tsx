@@ -39,10 +39,17 @@ import { supabase } from '../services/supabase';
 import {
   Button,
   Card,
+  Chip,
+  ConfirmDialog,
   EmptyState,
+  IconButton,
   Input,
   Modal,
+  Select,
+  Skeleton,
   Spinner,
+  Textarea,
+  useToast,
 } from '../components/ui';
 import {
   DAYS_FULL_MK,
@@ -125,6 +132,7 @@ const EMPTY_FOOD: FoodInput = {
 
 function FoodsSidebar() {
   const { session } = useAuth();
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [all, setAll] = useState<Food[]>([]);
   const [results, setResults] = useState<Food[]>([]);
@@ -178,7 +186,7 @@ function FoodsSidebar() {
         );
         setAddOpen(false);
       } else {
-        window.alert(res.error ?? 'Не успеа измената.');
+        toast.error(res.error ?? 'Не успеа измената.');
       }
       return;
     }
@@ -188,7 +196,7 @@ function FoodsSidebar() {
       setAll((prev) => [res.food as Food, ...prev]);
       setAddOpen(false);
     } else {
-      window.alert(res.error ?? 'Не успеа додавањето.');
+      toast.error(res.error ?? 'Не успеа додавањето.');
     }
   };
 
@@ -366,12 +374,16 @@ function DraggableMeal({
 
 function MealsSidebar() {
   const { session } = useAuth();
+  const toast = useToast();
   const [all, setAll] = useState<MealTemplate[]>([]);
+  const [search, setSearch] = useState('');
+  const [confirmMeal, setConfirmMeal] = useState<MealTemplate | null>(null);
 
   // builder modal
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [prepNotes, setPrepNotes] = useState('');
   const [components, setComponents] = useState<MealComponent[]>([]);
   const [editingComp, setEditingComp] = useState<{
     index: number;
@@ -417,6 +429,7 @@ function MealsSidebar() {
   const openCreate = () => {
     setEditingId(null);
     setName('');
+    setPrepNotes('');
     setComponents([]);
     resetPicker();
     setBuilderOpen(true);
@@ -424,6 +437,7 @@ function MealsSidebar() {
   const openEdit = (m: MealTemplate) => {
     setEditingId(m.id);
     setName(m.name);
+    setPrepNotes(m.prep_notes ?? '');
     setComponents(m.components ?? []);
     resetPicker();
     setBuilderOpen(true);
@@ -538,7 +552,7 @@ function MealsSidebar() {
       setFoodFormOpen(false);
       setFoodForm({ name: '', kcal: '', p: '', c: '', f: '' });
     } else {
-      window.alert(res.error ?? 'Не успеа додавањето на храна.');
+      toast.error(res.error ?? 'Не успеа додавањето на храна.');
     }
   };
 
@@ -553,6 +567,7 @@ function MealsSidebar() {
       carbs_g: round1(totals.c),
       fat_g: round1(totals.f),
       components,
+      prep_notes: prepNotes.trim() || null,
     };
     if (editingId) {
       const res = await updateMealTemplate(editingId, input);
@@ -561,7 +576,7 @@ function MealsSidebar() {
         setAll((prev) => prev.map((m) => (m.id === editingId ? { ...m, ...input } : m)));
         setBuilderOpen(false);
       } else {
-        window.alert(res.error ?? 'Не успеа измената.');
+        toast.error(res.error ?? 'Не успеа измената.');
       }
       return;
     }
@@ -571,18 +586,20 @@ function MealsSidebar() {
       setAll((prev) => [res.meal as MealTemplate, ...prev]);
       setBuilderOpen(false);
     } else {
-      window.alert(res.error ?? 'Не успеа зачувувањето.');
+      toast.error(res.error ?? 'Не успеа зачувувањето.');
     }
   };
 
-  const handleDelete = async (m: MealTemplate) => {
-    if (!window.confirm(`Избриши „${m.name}“?`)) return;
+  const doDelete = async (m: MealTemplate) => {
     const res = await deleteMealTemplate(m.id);
     if (res.success) setAll((prev) => prev.filter((x) => x.id !== m.id));
-    else window.alert(res.error ?? 'Не успеа бришењето.');
+    else toast.error(res.error ?? 'Не успеа бришењето.');
   };
 
   const showAddMissing = query.trim().length >= 2 && !searching && !picked && results.length === 0;
+
+  const q = search.trim().toLowerCase();
+  const filtered = q ? all.filter((m) => m.name.toLowerCase().includes(q)) : all;
 
   return (
     <aside className="mp-meals">
@@ -591,19 +608,32 @@ function MealsSidebar() {
         <div className="mp-foods__hint">Влечи во ќелија</div>
       </div>
 
+      <div className="mp-foods__search">
+        <Search size={14} className="mp-foods__searchicon" />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Пребарај оброк…"
+        />
+      </div>
+
       <div className="mp-meals__list">
         {all.length === 0 && <div className="mp-foods__empty">Нема зачувани оброци.</div>}
-        {all.map((m) => (
+        {all.length > 0 && filtered.length === 0 && (
+          <div className="mp-foods__empty">Нема оброк за „{search.trim()}“.</div>
+        )}
+        {filtered.map((m) => (
           <div key={m.id} className="mp-meal-row">
             <DraggableMeal meal={m} onEdit={openEdit} />
-            <button
-              type="button"
-              className="mp-iconbtn"
+            <IconButton
+              size="sm"
+              variant="danger"
+              aria-label="Избриши"
               title="Избриши"
-              onClick={() => handleDelete(m)}
+              onClick={() => setConfirmMeal(m)}
             >
               <Trash2 size={14} />
-            </button>
+            </IconButton>
           </div>
         ))}
       </div>
@@ -634,6 +664,16 @@ function MealsSidebar() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="пр. Пилешко со ориз"
+            />
+          </label>
+
+          <label className="mp-field">
+            <span className="mp-field__label">Начин на подготовка</span>
+            <Textarea
+              rows={3}
+              value={prepNotes}
+              onChange={(e) => setPrepNotes(e.target.value)}
+              placeholder="пр. Изгрилувај ги пилешките гради 6–7 мин. од секоја страна. Свари го оризот 12 мин…"
             />
           </label>
 
@@ -710,22 +750,23 @@ function MealsSidebar() {
                       {c.kcal} кал · Б {c.protein} · Ј {c.carbs} · М {c.fat}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="mp-iconbtn"
+                  <IconButton
+                    size="sm"
+                    aria-label="Измени грамажа и макроа"
                     title="Измени грамажа и макроа"
                     onClick={() => openComponentEdit(i, c)}
                   >
                     <Pencil size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="mp-iconbtn"
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    variant="danger"
+                    aria-label="Отстрани"
                     title="Отстрани"
                     onClick={() => removeComponent(i)}
                   >
                     <X size={14} />
-                  </button>
+                  </IconButton>
                 </div>
               ),
             )}
@@ -754,14 +795,9 @@ function MealsSidebar() {
                 <Button size="sm" onClick={addComponent}>
                   Додади
                 </Button>
-                <button
-                  type="button"
-                  className="mp-iconbtn"
-                  title="Откажи"
-                  onClick={resetPicker}
-                >
+                <IconButton size="sm" aria-label="Откажи" title="Откажи" onClick={resetPicker}>
                   <X size={14} />
-                </button>
+                </IconButton>
               </div>
             ) : foodFormOpen ? (
               <div className="mp-foodform">
@@ -866,6 +902,18 @@ function MealsSidebar() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={confirmMeal != null}
+        title="Избриши оброк"
+        message={confirmMeal ? `Избриши „${confirmMeal.name}“?` : ''}
+        onConfirm={() => {
+          const m = confirmMeal;
+          setConfirmMeal(null);
+          if (m) void doDelete(m);
+        }}
+        onClose={() => setConfirmMeal(null)}
+      />
     </aside>
   );
 }
@@ -1035,20 +1083,12 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
     <div className="mp-add">
       {!editItem && (
         <div className="mp-add__seg">
-          <button
-            type="button"
-            className={`mp-add__segbtn${mode === 'search' ? ' mp-add__segbtn--on' : ''}`}
-            onClick={() => setMode('search')}
-          >
+          <Chip selected={mode === 'search'} onClick={() => setMode('search')}>
             Пребарај
-          </button>
-          <button
-            type="button"
-            className={`mp-add__segbtn${mode === 'manual' ? ' mp-add__segbtn--on' : ''}`}
-            onClick={() => setMode('manual')}
-          >
+          </Chip>
+          <Chip selected={mode === 'manual'} onClick={() => setMode('manual')}>
             Рачно
-          </button>
+          </Chip>
         </div>
       )}
 
@@ -1091,9 +1131,9 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
           {food ? (
             <div className="u-row u-between u-gap-sm">
               <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>{food.name_mk}</span>
-              <button type="button" className="mp-iconbtn" title="Промени" onClick={clearFood}>
+              <IconButton size="sm" aria-label="Промени" title="Промени" onClick={clearFood}>
                 <X size={14} />
-              </button>
+              </IconButton>
             </div>
           ) : (
             <>
@@ -1174,6 +1214,7 @@ const MealPlansPage = () => {
     assignToClients,
   } = useMealPlanBuilder();
 
+  const toast = useToast();
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [newPlanName, setNewPlanName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -1188,6 +1229,15 @@ const MealPlansPage = () => {
   // copy-day controls
   const [copyFrom, setCopyFrom] = useState(0);
   const [copyTo, setCopyTo] = useState(1);
+
+  // confirmation dialog (replaces window.confirm)
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel?: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
 
   // assign modal
   const [assignOpen, setAssignOpen] = useState(false);
@@ -1234,58 +1284,82 @@ const MealPlansPage = () => {
     const res = await createPlan(name);
     setCreating(false);
     if (res.success) setNewPlanName('');
-    else window.alert(res.error ?? 'Не успеа креирањето.');
+    else toast.error(res.error ?? 'Не успеа креирањето.');
   };
 
   const handleRename = async (id: string, current: string) => {
     const next = window.prompt('Ново име на планот:', current);
     if (next == null || !next.trim() || next.trim() === current) return;
     const res = await renamePlan(id, next);
-    if (!res.success) window.alert(res.error ?? 'Не успеа преименувањето.');
+    if (!res.success) toast.error(res.error ?? 'Не успеа преименувањето.');
   };
 
-  const handleDeletePlan = async (id: string, name: string) => {
-    if (!window.confirm(`Избриши го планот „${name}“ и сите негови оброци?`)) return;
-    const res = await deletePlan(id);
-    if (!res.success) return window.alert(res.error ?? 'Не успеа бришењето.');
-    if (selectedPlanId === id) setSelectedPlanId(null);
+  const handleDeletePlan = (id: string, name: string) => {
+    setConfirmState({
+      title: 'Избриши план',
+      message: `Избриши го планот „${name}“ и сите негови оброци?`,
+      onConfirm: () => {
+        void (async () => {
+          const res = await deletePlan(id);
+          if (!res.success) return toast.error(res.error ?? 'Не успеа бришењето.');
+          if (selectedPlanId === id) setSelectedPlanId(null);
+        })();
+      },
+    });
   };
 
   const handleDuplicate = async (id: string) => {
     const res = await duplicatePlan(id);
     if (res.success && res.planId) setSelectedPlanId(res.planId);
-    else window.alert(res.error ?? 'Не успеа копирањето.');
+    else toast.error(res.error ?? 'Не успеа копирањето.');
   };
 
-  const handleCopyDay = async () => {
+  const handleCopyDay = () => {
     if (!selectedPlan) return;
-    if (copyFrom === copyTo) return window.alert('Изворот и целта се исти.');
-    if (
-      !window.confirm(
-        `Копирај ги оброците од ${DAYS_FULL_MK[copyFrom]} во ${DAYS_FULL_MK[copyTo]}? Постоечките во целниот ден ќе бидат заменети.`,
-      )
-    )
-      return;
-    const res = await copyDay(selectedPlan.id, copyFrom, copyTo);
-    if (!res.success) window.alert(res.error ?? 'Не успеа копирањето.');
+    if (copyFrom === copyTo) return toast.error('Изворот и целта се исти.');
+    const planId = selectedPlan.id;
+    setConfirmState({
+      title: 'Копирај ден',
+      message: `Копирај ги оброците од ${DAYS_FULL_MK[copyFrom]} во ${DAYS_FULL_MK[copyTo]}? Постоечките во целниот ден ќе бидат заменети.`,
+      confirmLabel: 'Копирај',
+      danger: false,
+      onConfirm: () => {
+        void (async () => {
+          const res = await copyDay(planId, copyFrom, copyTo);
+          if (!res.success) toast.error(res.error ?? 'Не успеа копирањето.');
+        })();
+      },
+    });
   };
 
-  const handleCopyToAll = async () => {
+  const handleCopyToAll = () => {
     if (!selectedPlan) return;
-    if (
-      !window.confirm(
-        `Примени ги оброците од ${DAYS_FULL_MK[copyFrom]} на сите останати денови? Постоечките ќе бидат заменети.`,
-      )
-    )
-      return;
-    const res = await copyDayToAll(selectedPlan.id, copyFrom);
-    if (!res.success) window.alert(res.error ?? 'Не успеа копирањето.');
+    const planId = selectedPlan.id;
+    setConfirmState({
+      title: 'Копирај ден',
+      message: `Примени ги оброците од ${DAYS_FULL_MK[copyFrom]} на сите останати денови? Постоечките ќе бидат заменети.`,
+      confirmLabel: 'Примени',
+      danger: false,
+      onConfirm: () => {
+        void (async () => {
+          const res = await copyDayToAll(planId, copyFrom);
+          if (!res.success) toast.error(res.error ?? 'Не успеа копирањето.');
+        })();
+      },
+    });
   };
 
-  const handleDeleteItem = async (item: MealPlanItem) => {
-    if (!window.confirm('Избриши го оброкот?')) return;
-    const res = await deleteItem(item.id);
-    if (!res.success) window.alert(res.error ?? 'Не успеа бришењето.');
+  const handleDeleteItem = (item: MealPlanItem) => {
+    setConfirmState({
+      title: 'Избриши оброк',
+      message: 'Избриши го оброкот?',
+      onConfirm: () => {
+        void (async () => {
+          const res = await deleteItem(item.id);
+          if (!res.success) toast.error(res.error ?? 'Не успеа бришењето.');
+        })();
+      },
+    });
   };
 
   const handleDragStart = (e: DragStartEvent) => {
@@ -1318,8 +1392,9 @@ const MealPlansPage = () => {
         protein_g: meal.protein_g,
         carbs_g: meal.carbs_g,
         fat_g: meal.fat_g,
+        prep_notes: meal.prep_notes,
       });
-      if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+      if (!res.success) toast.error(res.error ?? 'Не успеа додавањето.');
       return;
     }
 
@@ -1335,7 +1410,7 @@ const MealPlansPage = () => {
         carbs_g: food.carbs_per_100,
         fat_g: food.fat_per_100,
       });
-      if (!res.success) window.alert(res.error ?? 'Не успеа додавањето.');
+      if (!res.success) toast.error(res.error ?? 'Не успеа додавањето.');
     }
   };
 
@@ -1350,7 +1425,7 @@ const MealPlansPage = () => {
       .eq('is_trainer', false)
       .order('full_name')) as { data: ClientRow[] | null; error: PostgrestError | null };
     setClientsLoading(false);
-    if (error) return window.alert('Не успеа вчитувањето на клиентите.');
+    if (error) return toast.error('Не успеа вчитувањето на клиентите.');
     setClients(data ?? []);
   };
 
@@ -1361,9 +1436,9 @@ const MealPlansPage = () => {
     setAssigning(false);
     if (res.success) {
       setAssignOpen(false);
-      window.alert(`Планот е доделен на ${res.assigned} клиенти.`);
+      toast.success(`Планот е доделен на ${res.assigned} клиенти.`);
     } else {
-      window.alert(res.error ?? 'Не успеа доделувањето.');
+      toast.error(res.error ?? 'Не успеа доделувањето.');
     }
   };
 
@@ -1400,9 +1475,11 @@ const MealPlansPage = () => {
                       title="Кликни за измена"
                       onClick={() => setEditor({ weekday: w, slot, itemId: item.id })}
                     >
-                      <button
-                        type="button"
+                      <IconButton
+                        size="sm"
+                        variant="danger"
                         className="mp-item__del"
+                        aria-label="Избриши"
                         title="Избриши"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1410,7 +1487,7 @@ const MealPlansPage = () => {
                         }}
                       >
                         <Trash2 size={13} />
-                      </button>
+                      </IconButton>
                       <div className="mp-item__name">{item.name}</div>
                       <div className="mp-item__kcal">{item.calories} кал</div>
                     </div>
@@ -1425,7 +1502,7 @@ const MealPlansPage = () => {
   };
 
   return (
-    <div className="page mp-page">
+    <div className="page">
       <DndContext
         sensors={sensors}
         onDragStart={handleDragStart}
@@ -1437,7 +1514,11 @@ const MealPlansPage = () => {
         <Card title="Планови" flush>
           <div className="mp-plist">
             {loading ? (
-              <Spinner center label="Вчитување…" />
+              <div className="u-col u-gap-sm" aria-label="Вчитување…">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} variant="block" height={44} />
+                ))}
+              </div>
             ) : plans.length === 0 ? (
               <EmptyState
                 icon={<Utensils size={22} />}
@@ -1492,8 +1573,8 @@ const MealPlansPage = () => {
               <div className="mp-toolbar">
                 <div className="mp-toolbar__group">
                   <span className="mp-toolbar__label">Копирај од</span>
-                  <select
-                    className="mp-select"
+                  <Select
+                    size="sm"
                     value={copyFrom}
                     onChange={(e) => setCopyFrom(Number(e.target.value))}
                   >
@@ -1502,10 +1583,10 @@ const MealPlansPage = () => {
                         {DAYS_FULL_MK[w]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <span className="mp-toolbar__label">во</span>
-                  <select
-                    className="mp-select"
+                  <Select
+                    size="sm"
                     value={copyTo}
                     onChange={(e) => setCopyTo(Number(e.target.value))}
                   >
@@ -1514,7 +1595,7 @@ const MealPlansPage = () => {
                         {DAYS_FULL_MK[w]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <Button variant="secondary" size="sm" onClick={handleCopyDay}>
                     Копирај ден
                   </Button>
@@ -1634,6 +1715,20 @@ const MealPlansPage = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={confirmState != null}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger ?? true}
+        onConfirm={() => {
+          const c = confirmState;
+          setConfirmState(null);
+          c?.onConfirm();
+        }}
+        onClose={() => setConfirmState(null)}
+      />
 
       {/* meal edit popup — opens when a meal card is clicked */}
       {selectedPlan && editor && editor.itemId && (() => {
