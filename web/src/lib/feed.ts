@@ -1,11 +1,11 @@
 /**
- * feed.ts — coach broadcast feed + group management.
+ * feed.ts · coach broadcast feed + group management.
  *
- * useCoachFeed()  — the coach's own broadcast posts (group_id IS NULL):
+ * useCoachFeed()  · the coach's own broadcast posts (group_id IS NULL):
  *                   list, create (content + optional image_url), delete.
- * useGroups()     — list / create / delete groups and manage membership
+ * useGroups()     · list / create / delete groups and manage membership
  *                   (group_members: add / remove clients).
- * useClients()    — every client profile (is_trainer = false) for the member
+ * useClients()    · every client profile (is_trainer = false) for the member
  *                   picker.
  *
  * Same Supabase client + trainer RLS as the rest of the dashboard.
@@ -21,7 +21,15 @@ export interface CoachPost {
   group_id: string | null;
   content: string;
   image_url: string | null;
+  /** Client posts start 'pending' until approved; coach posts are 'approved'. */
+  status?: 'pending' | 'approved';
   created_at: string;
+}
+
+/** A client post waiting for approval, with the author's display name. */
+export interface PendingPost extends CoachPost {
+  author_name: string;
+  group_name: string | null;
 }
 
 export interface CoachGroup {
@@ -104,6 +112,91 @@ export const useCoachFeed = () => {
   }, []);
 
   return { posts, loading, error, refetch: fetchPosts, createPost, deletePost };
+};
+
+/**
+ * Client posts with status 'pending' (the trainer's approval queue):
+ * list, approve (status -> 'approved'), delete.
+ */
+export const usePendingPosts = () => {
+  const { session } = useAuth();
+  const coachId = session?.user?.id;
+  const [posts, setPosts] = useState<PendingPost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchPending = useCallback(async () => {
+    if (!coachId) return;
+    try {
+      setError(null);
+      const { data, error: fetchError } = await supabase
+        .from('posts')
+        .select('id, author_id, group_id, content, image_url, status, created_at')
+        .eq('status', 'pending')
+        .neq('author_id', coachId)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (fetchError) throw fetchError;
+      const rows = (data ?? []) as CoachPost[];
+
+      const authorIds = [...new Set(rows.map((p) => p.author_id))];
+      const groupIds = [...new Set(rows.map((p) => p.group_id).filter(Boolean))] as string[];
+      const [{ data: authors }, { data: groups }] = await Promise.all([
+        authorIds.length
+          ? supabase.from('profiles').select('id, username, full_name').in('id', authorIds)
+          : Promise.resolve({ data: [] as { id: string; username: string; full_name: string | null }[] }),
+        groupIds.length
+          ? supabase.from('groups').select('id, name').in('id', groupIds)
+          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      ]);
+
+      const nameMap: Record<string, string> = Object.fromEntries(
+        (authors ?? []).map((a: any) => [a.id, a.full_name || a.username])
+      );
+      const groupMap: Record<string, string> = Object.fromEntries(
+        (groups ?? []).map((g: any) => [g.id, g.name])
+      );
+      setPosts(
+        rows.map((p) => ({
+          ...p,
+          author_name: nameMap[p.author_id] ?? 'Клиент',
+          group_name: p.group_id ? groupMap[p.group_id] ?? null : null,
+        }))
+      );
+    } catch (err: any) {
+      console.error('Грешка при вчитување на објавите за одобрување:', err.message);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [coachId]);
+
+  useEffect(() => {
+    fetchPending();
+  }, [fetchPending]);
+
+  const approvePost = useCallback(async (postId: string): Promise<Result> => {
+    const { data, error: updError } = await supabase
+      .from('posts')
+      .update({ status: 'approved' })
+      .eq('id', postId)
+      .select('id');
+    // `.select()` exposes silent RLS misses · 0 rows means nothing changed.
+    if (updError || !data?.length) {
+      return { success: false, error: updError?.message ?? 'Ажурирањето не е дозволено.' };
+    }
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    return { success: true };
+  }, []);
+
+  const rejectPost = useCallback(async (postId: string): Promise<Result> => {
+    const { error: delError } = await supabase.from('posts').delete().eq('id', postId);
+    if (delError) return { success: false, error: delError.message };
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+    return { success: true };
+  }, []);
+
+  return { posts, loading, error, refetch: fetchPending, approvePost, rejectPost };
 };
 
 /** Coach groups + membership management. */

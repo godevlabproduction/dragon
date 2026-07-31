@@ -1,5 +1,5 @@
 /**
- * mealTemplates.ts — CRUD over `meal_templates`, the coach's reusable
+ * mealTemplates.ts · CRUD over `meal_templates`, the coach's reusable
  * "whole meals" library.
  *
  * A template is a named dish composed from ingredient `foods` (each with grams
@@ -30,6 +30,7 @@ export interface MealTemplate {
   fat_g: number | null;
   components: MealComponent[];
   prep_notes: string | null;
+  image_url: string | null;
   created_at: string;
 }
 
@@ -41,6 +42,7 @@ export interface MealTemplateInput {
   fat_g: number | null;
   components: MealComponent[];
   prep_notes: string | null;
+  image_url: string | null;
 }
 
 interface MutationResult {
@@ -71,6 +73,7 @@ export async function createMealTemplate(
       fat_g: input.fat_g,
       components: input.components,
       prep_notes: input.prep_notes,
+      image_url: input.image_url,
     })
     .select()
     .single();
@@ -92,6 +95,7 @@ export async function updateMealTemplate(
       fat_g: patch.fat_g,
       components: patch.components,
       prep_notes: patch.prep_notes,
+      image_url: patch.image_url,
       updated_at: new Date().toISOString(),
     })
     .eq('id', id);

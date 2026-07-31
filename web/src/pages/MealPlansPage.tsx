@@ -1,11 +1,11 @@
 /**
- * MealPlansPage — meal-plan library + full-week builder.
+ * MealPlansPage · meal-plan library + full-week builder.
  *
  * Left: plan list (create / duplicate / rename / delete / select).
  * Right: for the selected plan, a 7-weekday (Пон–Нед) × 4-slot
  * (појадок/ручек/ужина/вечера) grid. Each cell lists its meals with inline
  * add (food-search combobox over `foods` with grams → auto macros, OR manual
- * name+calories+macros) and inline edit/delete — no modal-per-item friction.
+ * name+calories+macros) and inline edit/delete · no modal-per-item friction.
  * Toolbar: copy-day, copy-to-all, duplicate plan, assign-to-clients.
  *
  * Weekday convention: 0 = Monday. Decimal comma tolerated in numeric inputs.
@@ -36,6 +36,7 @@ import {
 } from '@dnd-kit/core';
 import type { PostgrestError } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
+import { uploadToR2 } from '../lib/r2Upload';
 import {
   Button,
   Card,
@@ -338,6 +339,21 @@ function FoodsSidebar() {
 
 // --------------------- Draggable saved meal (right sidebar) ---------------------
 
+/** Downscale to max 800px JPEG so meal photos stay light. */
+async function downscaleImage(file: File, maxPx: number): Promise<File> {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, maxPx / Math.max(bmp.width, bmp.height));
+  if (scale === 1 && file.type === 'image/jpeg') return file;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/jpeg', 0.82),
+  );
+  return new File([blob ?? file], 'meal.jpg', { type: 'image/jpeg' });
+}
+
 function DraggableMeal({
   meal,
   onEdit,
@@ -359,6 +375,7 @@ function DraggableMeal({
       {...attributes}
     >
       <GripVertical size={13} className="mp-meal__grip" />
+      {meal.image_url ? <img src={meal.image_url} alt="" className="mp-meal__thumb" /> : null}
       <div className="mp-meal__body">
         <div className="mp-meal__name">{meal.name}</div>
         <div className="mp-meal__meta">
@@ -384,6 +401,8 @@ function MealsSidebar() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [prepNotes, setPrepNotes] = useState('');
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imgPct, setImgPct] = useState<number | null>(null);
   const [components, setComponents] = useState<MealComponent[]>([]);
   const [editingComp, setEditingComp] = useState<{
     index: number;
@@ -430,6 +449,7 @@ function MealsSidebar() {
     setEditingId(null);
     setName('');
     setPrepNotes('');
+    setImageUrl(null);
     setComponents([]);
     resetPicker();
     setBuilderOpen(true);
@@ -438,6 +458,7 @@ function MealsSidebar() {
     setEditingId(m.id);
     setName(m.name);
     setPrepNotes(m.prep_notes ?? '');
+    setImageUrl(m.image_url ?? null);
     setComponents(m.components ?? []);
     resetPicker();
     setBuilderOpen(true);
@@ -556,6 +577,21 @@ function MealsSidebar() {
     }
   };
 
+  const onPickImage = async (file: File | undefined) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setImgPct(0);
+    try {
+      const scaled = await downscaleImage(file, 800);
+      const res = await uploadToR2(scaled, 'thumbnail', setImgPct);
+      if (res.success && res.url) setImageUrl(res.url);
+      else toast.error(res.error ?? 'Прикачувањето не успеа.');
+    } catch {
+      toast.error('Прикачувањето не успеа.');
+    } finally {
+      setImgPct(null);
+    }
+  };
+
   const submitMeal = async () => {
     const nm = name.trim();
     if (!nm || components.length === 0 || !session?.user?.id) return;
@@ -568,6 +604,7 @@ function MealsSidebar() {
       fat_g: round1(totals.f),
       components,
       prep_notes: prepNotes.trim() || null,
+      image_url: imageUrl,
     };
     if (editingId) {
       const res = await updateMealTemplate(editingId, input);
@@ -676,6 +713,38 @@ function MealsSidebar() {
               placeholder="пр. Изгрилувај ги пилешките гради 6–7 мин. од секоја страна. Свари го оризот 12 мин…"
             />
           </label>
+
+          <div className="mp-field">
+            <span className="mp-field__label">Слика на оброкот</span>
+            {imageUrl ? (
+              <div className="mp-mealimg">
+                <img src={imageUrl} alt="Слика на оброкот" />
+                <button
+                  type="button"
+                  className="mp-mealimg__remove"
+                  onClick={() => setImageUrl(null)}
+                  aria-label="Отстрани слика"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ) : (
+              <label className={`mp-mealimg__pick${imgPct !== null ? ' mp-mealimg__pick--busy' : ''}`}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  disabled={imgPct !== null}
+                  onChange={(e) => {
+                    void onPickImage(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <Plus size={14} />
+                {imgPct !== null ? `Се прикачува… ${imgPct}%` : 'Додади слика'}
+              </label>
+            )}
+          </div>
 
           <div className="mp-field__label" style={{ marginTop: 4 }}>
             Состојки
@@ -1393,6 +1462,7 @@ const MealPlansPage = () => {
         carbs_g: meal.carbs_g,
         fat_g: meal.fat_g,
         prep_notes: meal.prep_notes,
+        image_url: meal.image_url,
       });
       if (!res.success) toast.error(res.error ?? 'Не успеа додавањето.');
       return;
@@ -1730,7 +1800,7 @@ const MealPlansPage = () => {
         onClose={() => setConfirmState(null)}
       />
 
-      {/* meal edit popup — opens when a meal card is clicked */}
+      {/* meal edit popup · opens when a meal card is clicked */}
       {selectedPlan && editor && editor.itemId && (() => {
         const editItem = planItems.find((i) => i.id === editor.itemId);
         if (!editItem) return null;

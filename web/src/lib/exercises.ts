@@ -1,5 +1,5 @@
 /**
- * exercises.ts — CRUD hook over the `exercises` library (same table + RLS as
+ * exercises.ts · CRUD hook over the `exercises` library (same table + RLS as
  * the mobile trainer mode). Videos are uploaded to Cloudflare R2 and stored as
  * `video_url` (an R2 public URL); `youtube_url` is no longer used and is always
  * cleared on save.

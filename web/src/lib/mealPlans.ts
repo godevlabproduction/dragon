@@ -1,9 +1,9 @@
 /**
- * mealPlans.ts — useMealPlanBuilder hook (web port of the mobile hook).
+ * mealPlans.ts · useMealPlanBuilder hook (web port of the mobile hook).
  *
  * Trainer-side CRUD over meal_plans / meal_plan_items / meal_plan_assignments.
  * Trainer RLS covers every write. assign()/assignToClients() deactivate any
- * existing active assignment for a user BEFORE inserting the new one — a
+ * existing active assignment for a user BEFORE inserting the new one · a
  * partial unique index enforces one active assignment per user, so insert-
  * before-deactivate would violate it.
  *
@@ -50,6 +50,7 @@ export interface MealPlanItem {
   fat_g: number | null;
   notes: string | null;
   prep_notes: string | null;
+  image_url: string | null;
   sort_order: number;
   created_at: string;
 }
@@ -70,6 +71,7 @@ export interface AddItemInput {
   fat_g?: number | null;
   notes?: string | null;
   prep_notes?: string | null;
+  image_url?: string | null;
 }
 
 export const useMealPlanBuilder = () => {
@@ -126,7 +128,7 @@ export const useMealPlanBuilder = () => {
     const sort_order = itemsFor(input.plan_id).filter(
       (i) => i.weekday === input.weekday && i.slot === input.slot,
     ).length;
-    // calories is NOT NULL DEFAULT 0 — a name-only meal stores 0.
+    // calories is NOT NULL DEFAULT 0 · a name-only meal stores 0.
     const { error } = await supabase.from('meal_plan_items').insert({
       plan_id: input.plan_id,
       weekday: input.weekday,
@@ -137,6 +139,8 @@ export const useMealPlanBuilder = () => {
       carbs_g: input.carbs_g ?? null,
       fat_g: input.fat_g ?? null,
       notes: input.notes?.trim() || null,
+      prep_notes: input.prep_notes ?? null,
+      image_url: input.image_url ?? null,
       sort_order,
     });
     if (!error) await refetch();

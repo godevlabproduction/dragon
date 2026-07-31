@@ -1,5 +1,5 @@
 /**
- * programs.ts — data layer for the Programs builder.
+ * programs.ts · data layer for the Programs builder.
  *
  * CRUD over `programs`, `workouts` (per program) and `workout_exercises`
  * (per workout). Mirrors the exact operations the mobile ProgramBuilder /

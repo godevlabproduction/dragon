@@ -1,5 +1,5 @@
 /**
- * TrainerGuard — gates the whole authed app.
+ * TrainerGuard · gates the whole authed app.
  *
  *   loading                       -> spinner
  *   no session                    -> redirect to /login

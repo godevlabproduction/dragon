@@ -1,5 +1,5 @@
 /**
- * AppShell — the authenticated layout: fixed sidebar + top bar + content.
+ * AppShell · the authenticated layout: fixed sidebar + top bar + content.
  *
  * Nav items live in NAV_ITEMS (path + label + icon). The top bar derives
  * the page title from the active nav item and shows the coach identity +

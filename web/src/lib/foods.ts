@@ -1,5 +1,5 @@
 /**
- * foods.ts — search + CRUD over the `foods` reference table.
+ * foods.ts · search + CRUD over the `foods` reference table.
  *
  * `foods` holds per-100g macros used to auto-compute a meal's calories/macros
  * from grams. Trainers can add custom foods (created_by = coach id); the seed

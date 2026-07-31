@@ -1,5 +1,5 @@
 /**
- * PagePlaceholder — temporary stub for nav areas not yet built.
+ * PagePlaceholder · temporary stub for nav areas not yet built.
  * Later phases replace each route with a real page component.
  */
 

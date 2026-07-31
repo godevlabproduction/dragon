@@ -1,5 +1,5 @@
 /**
- * notifications.ts — the coach's activity feed.
+ * notifications.ts · the coach's activity feed.
  *
  * Rows are written by DB triggers; the dashboard only reads and marks read.
  * useNotifications() returns the list (each enriched with its actor profile),

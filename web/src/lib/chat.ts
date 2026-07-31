@@ -1,10 +1,10 @@
 /**
- * chat.ts — coach messaging data layer.
+ * chat.ts · coach messaging data layer.
  *
- * useConversations()   — every client thread for the signed-in coach, joined
+ * useConversations()   · every client thread for the signed-in coach, joined
  *                        with the client profile, last message, and the
  *                        trainer-side unread counter. Sorted by recency.
- * useThread(convId)    — messages for one conversation with a realtime feed,
+ * useThread(convId)    · messages for one conversation with a realtime feed,
  *                        a sender, and a read-marker that clears the counter.
  *
  * Same Supabase client + trainer RLS as the rest of the dashboard.
@@ -23,7 +23,10 @@ export type ShareCard =
       date: string;
       duration_min: number;
       exercises: number;
-      total_kg: number;
+      /** Completed sets in the workout (newer cards). */
+      sets_completed?: number;
+      /** Legacy tonnage field · still present on old messages, no longer rendered. */
+      total_kg?: number;
       prs: { exercise_name: string; weight_kg: number; reps: number }[];
     }
   | { type: 'pr'; v: 1; exercise_name: string; weight_kg: number; reps: number; date: string; prev_weight_kg: number | null }

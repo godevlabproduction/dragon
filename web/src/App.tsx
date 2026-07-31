@@ -1,5 +1,5 @@
 /**
- * App — routing.
+ * App · routing.
  *   /login                       public OTP login
  *   everything else              TrainerGuard -> AppShell -> page
  *

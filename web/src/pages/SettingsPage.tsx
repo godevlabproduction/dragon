@@ -1,5 +1,5 @@
 /**
- * SettingsPage — coach profile basics + session controls.
+ * SettingsPage · coach profile basics + session controls.
  *
  * Read-only view of the signed-in coach's profile (name, username, email,
  * avatar), the app version, and a sign-out action from AuthContext.
@@ -21,7 +21,7 @@ const Row = ({ label, value }: { label: string; value: ReactNode }) => (
     style={{ padding: 'var(--space-md) 0', borderBottom: '1px solid var(--color-border)', gap: 'var(--space-lg)' }}
   >
     <span className="u-muted">{label}</span>
-    <span style={{ fontWeight: 500, textAlign: 'right', minWidth: 0, wordBreak: 'break-word' }}>{value || '—'}</span>
+    <span style={{ fontWeight: 500, textAlign: 'right', minWidth: 0, wordBreak: 'break-word' }}>{value || '-'}</span>
   </div>
 );
 
@@ -32,7 +32,7 @@ const SettingsPage = () => {
   const p = (profile ?? {}) as Record<string, any>;
   const fullName: string = p.full_name || p.username || 'Тренер';
   const avatarUrl: string | null = p.avatar_url ?? null;
-  const email: string = p.email || session?.user?.email || '—';
+  const email: string = p.email || session?.user?.email || '-';
 
   return (
     <div className="page">

@@ -1,5 +1,5 @@
 /**
- * InboxPage — coach message center.
+ * InboxPage · coach message center.
  *
  * Two panes: the conversation list (left) and the selected thread with a
  * composer (right). Threads stream in realtime; opening one clears its
@@ -73,7 +73,8 @@ const ShareCardSummary = ({ card }: { card: ShareCard }) => {
           </div>
           <div className="share-card__title">{card.workout_name}</div>
           <div className="share-card__meta">
-            {card.duration_min} мин · {card.exercises} вежби · {kg(card.total_kg)} вкупно
+            {card.duration_min} мин · {card.exercises} вежби
+            {card.sets_completed ? ` · ${card.sets_completed} сетови` : ''}
           </div>
         </div>
       );

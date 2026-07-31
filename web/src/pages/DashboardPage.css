@@ -1,0 +1,52 @@
+/* DashboardPage — "Клиенти во ризик" list */
+
+.risk-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.risk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: 10px var(--space-xs);
+  border-top: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+}
+
+.risk-row:first-child {
+  border-top: none;
+}
+
+.risk-row:hover {
+  background: var(--color-surface-alt);
+}
+
+.risk-row:hover .risk-row__name {
+  color: var(--color-primary);
+}
+
+.risk-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.risk-row__name {
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+
+.risk-row__meta {
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+}

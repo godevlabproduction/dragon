@@ -1,5 +1,5 @@
 /**
- * Supabase client — Dragon coach web dashboard.
+ * Supabase client · Dragon coach web dashboard.
  *
  * Reads the live project credentials from Vite env (`.env`):
  *   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY  ->  project orvynqqtcanhefrimium

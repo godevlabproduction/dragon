@@ -1,5 +1,5 @@
 /**
- * NotificationsPage — the coach's activity feed.
+ * NotificationsPage · the coach's activity feed.
  *
  * Reads the notifications table (enriched with actor profiles), shows unread
  * state, and offers a mark-all-read action. Updates live via realtime.

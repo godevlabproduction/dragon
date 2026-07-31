@@ -1,5 +1,5 @@
 /**
- * clients.ts — data hooks + queries for the Clients / Client-detail pages.
+ * clients.ts · data hooks + queries for the Clients / Client-detail pages.
  *
  * Reuses the SAME Supabase tables / RLS / RPCs as the mobile trainer mode
  * (weekly_plans, workout_days, programs, meal_plan_assignments, meal_plans,
@@ -26,10 +26,16 @@ export interface ClientRow {
   subscription_tier: string;
   is_trainer: boolean;
   created_at: string;
-  /** Last completed workout (ISO) — undefined if never trained. */
+  /** Last completed workout (ISO) · undefined if never trained. */
   lastWorkoutAt?: string;
   hasProgram: boolean;
   hasMealPlan: boolean;
+  /** Onboarding profile fields · loaded only on the detail page. */
+  fitness_goal?: string | null;
+  experience_level?: string | null;
+  gender?: 'male' | 'female' | null;
+  /** YYYY-MM-DD */
+  birth_date?: string | null;
 }
 
 export interface ProgramOption {
@@ -105,16 +111,25 @@ export interface PrRow {
   achieved_at: string;
 }
 
+export interface LoggedSet {
+  set?: number;
+  weight_kg: number;
+  reps: number;
+}
+
+export interface LoggedExercise {
+  name: string;
+  sets: LoggedSet[];
+}
+
 export interface RecentWorkoutRow {
   id: string;
   completedAt: string;
   workoutName: string;
-  totalKg: number;
-}
-
-interface SetData {
-  weight_kg?: number;
-  reps?: number;
+  /** Number of completed sets across all exercises in the log. */
+  totalSets: number;
+  /** Per-exercise drill-down: every logged set (weight × reps). */
+  exercises: LoggedExercise[];
 }
 
 export const MEASUREMENT_FIELDS: { key: keyof BodyMeasurementRow; label: string }[] = [
@@ -177,7 +192,7 @@ export const currentWeekBounds = (): { start: string; end: string; monday: Date 
 };
 
 /* ------------------------------------------------------------------ *
- * useClients — the Clients table
+ * useClients · the Clients table
  * ------------------------------------------------------------------ */
 
 export const useClients = () => {
@@ -266,7 +281,7 @@ export const useClients = () => {
 };
 
 /* ------------------------------------------------------------------ *
- * useClientDetail — everything for one client's page
+ * useClientDetail · everything for one client's page
  * ------------------------------------------------------------------ */
 
 export interface ClientDetailData {
@@ -336,7 +351,7 @@ const fetchRecentWorkouts = async (clientId: string): Promise<RecentWorkoutRow[]
     .eq('user_id', clientId)
     .not('completed_at', 'is', null)
     .order('completed_at', { ascending: false })
-    .limit(8);
+    .limit(10);
   if (error) throw error;
 
   const logRows = (logs ?? []) as unknown as {
@@ -349,22 +364,36 @@ const fetchRecentWorkouts = async (clientId: string): Promise<RecentWorkoutRow[]
   const logIds = logRows.map((r) => r.id);
   const { data: logExercises, error: exError } = await supabase
     .from('workout_log_exercises')
-    .select('workout_log_id, sets_completed')
-    .in('workout_log_id', logIds);
+    .select('workout_log_id, sets_completed, created_at, exercise:exercises(name_mk)')
+    .in('workout_log_id', logIds)
+    .order('created_at', { ascending: true });
   if (exError) throw exError;
 
   const totals: Record<string, number> = {};
-  (logExercises ?? []).forEach((row: { workout_log_id: string; sets_completed: SetData[] | null }) => {
-    const sets = row.sets_completed ?? [];
-    const total = sets.reduce((sum, s) => sum + (s.weight_kg || 0) * (s.reps || 0), 0);
-    totals[row.workout_log_id] = (totals[row.workout_log_id] || 0) + total;
+  const detail: Record<string, LoggedExercise[]> = {};
+  (
+    (logExercises ?? []) as unknown as {
+      workout_log_id: string;
+      sets_completed: LoggedSet[] | null;
+      exercise: { name_mk: string } | null;
+    }[]
+  ).forEach((row) => {
+    const sets = (row.sets_completed ?? []).filter(
+      (s) => typeof s?.weight_kg === 'number' && typeof s?.reps === 'number'
+    );
+    totals[row.workout_log_id] = (totals[row.workout_log_id] || 0) + (row.sets_completed ?? []).length;
+    (detail[row.workout_log_id] ??= []).push({
+      name: row.exercise?.name_mk || 'Вежба',
+      sets,
+    });
   });
 
   return logRows.map((r) => ({
     id: r.id,
     completedAt: r.completed_at,
-    workoutName: r.workout?.name || 'Тренинг',
-    totalKg: totals[r.id] || 0,
+    workoutName: r.workout?.name || 'Слободен тренинг',
+    totalSets: totals[r.id] || 0,
+    exercises: detail[r.id] ?? [],
   }));
 };
 
@@ -415,7 +444,9 @@ export const useClientDetail = (clientId: string) => {
       ] = await Promise.all([
         supabase
           .from('profiles')
-          .select('id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at')
+          .select(
+            'id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at, fitness_goal, experience_level, gender, birth_date'
+          )
           .eq('id', clientId)
           .maybeSingle(),
         supabase

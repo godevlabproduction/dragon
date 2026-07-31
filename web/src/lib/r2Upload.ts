@@ -1,5 +1,5 @@
 /**
- * r2Upload.ts — upload an exercise video/thumbnail to Cloudflare R2.
+ * r2Upload.ts · upload an exercise video/thumbnail to Cloudflare R2.
  *
  * Flow: ask the `r2-sign-upload` edge function for a presigned PUT URL (it holds
  * the R2 credentials), PUT the file straight to R2 from the browser, and return

@@ -1,18 +1,21 @@
 /**
- * DashboardPage — Phase A overview stub.
+ * DashboardPage · Phase A overview stub.
  *
  * Greeting + a row of live StatTiles pulling real counts from the same
  * Supabase tables the mobile app uses. Richer charts land in a later phase;
  * for now the tiles are the real content.
  */
 
-import { useEffect, useState } from 'react';
-import { Users, Utensils, ClipboardList, MessageSquare } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Users, Utensils, ClipboardList, MessageSquare, CheckCircle2 } from 'lucide-react';
 import type { PostgrestError } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { StatTile } from '../components/ui';
+import { Card, EmptyState, Skeleton, StatTile } from '../components/ui';
 import DashboardCharts from '../components/DashboardCharts';
+import { useClients, type ClientRow } from '../lib/clients';
+import './DashboardPage.css';
 
 interface Stats {
   clients: number;
@@ -31,6 +34,77 @@ const asCount = (
     return 0;
   }
   return count ?? 0;
+};
+
+/* ------------------- Клиенти во ризик ------------------- */
+
+/** Sentinel "days since last workout" for clients who never trained. */
+const NEVER = Number.MAX_SAFE_INTEGER;
+
+const daysSince = (iso: string): number => {
+  const then = new Date(iso).setHours(0, 0, 0, 0);
+  const now = new Date().setHours(0, 0, 0, 0);
+  return Math.round((now - then) / 86_400_000);
+};
+
+const clientName = (c: ClientRow): string => c.full_name?.trim() || c.username;
+
+const initials = (name: string): string =>
+  name
+    .split(' ')
+    .map((w) => w[0])
+    .filter(Boolean)
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+const AtRiskClientsCard = () => {
+  const { clients, loading } = useClients();
+
+  const atRisk = useMemo(
+    () =>
+      clients
+        .map((c) => ({ client: c, days: c.lastWorkoutAt ? daysSince(c.lastWorkoutAt) : NEVER }))
+        .filter((r) => r.days > 7)
+        .sort((a, b) => b.days - a.days)
+        .slice(0, 8),
+    [clients]
+  );
+
+  return (
+    <Card title="Клиенти во ризик">
+      {loading ? (
+        <div className="u-col u-gap-md" style={{ padding: 'var(--space-sm) 0' }}>
+          <Skeleton variant="line" width="60%" height={16} />
+          <Skeleton variant="line" width="45%" height={16} />
+          <Skeleton variant="line" width="52%" height={16} />
+        </div>
+      ) : atRisk.length === 0 ? (
+        <EmptyState
+          compact
+          icon={<CheckCircle2 size={28} style={{ color: 'var(--color-success)' }} />}
+          title="Сите клиенти се активни"
+          description="Нема клиенти без тренинг подолго од 7 дена."
+        />
+      ) : (
+        <div className="risk-list">
+          {atRisk.map(({ client, days }) => (
+            <Link key={client.id} to={`/clients/${client.id}`} className="risk-row">
+              <span className="risk-avatar" aria-hidden>
+                {initials(clientName(client))}
+              </span>
+              <span className="u-col" style={{ gap: 2 }}>
+                <span className="risk-row__name">{clientName(client)}</span>
+                <span className="risk-row__meta">
+                  последен тренинг: {days === NEVER ? 'никогаш' : `пред ${days} дена`}
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
 };
 
 const DashboardPage = () => {
@@ -114,6 +188,8 @@ const DashboardPage = () => {
           icon={<MessageSquare size={20} />}
         />
       </div>
+
+      <AtRiskClientsCard />
 
       <DashboardCharts />
     </div>

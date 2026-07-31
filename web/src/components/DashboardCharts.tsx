@@ -1,5 +1,5 @@
 /**
- * DashboardCharts — activity trends across all of the coach's clients.
+ * DashboardCharts · activity trends across all of the coach's clients.
  *
  * Standalone component (not wired into DashboardPage to avoid edit conflicts).
  * Route owners can drop <DashboardCharts /> into the dashboard when ready.

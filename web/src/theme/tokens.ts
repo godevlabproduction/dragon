@@ -1,5 +1,5 @@
 /**
- * Design tokens — Dragon coach dashboard (light, data-dense admin UI)
+ * Design tokens · Dragon coach dashboard (light, data-dense admin UI)
  *
  * These values are the single source of truth. They are mirrored as CSS
  * custom properties in `src/index.css` (same names, `--` prefixed) so both
@@ -8,7 +8,7 @@
  */
 
 export const colors = {
-  // Brand — Dragon sky-blue
+  // Brand · Dragon sky-blue
   primary: '#0284C7',
   primaryHover: '#0369A1',
   primaryActive: '#075985',

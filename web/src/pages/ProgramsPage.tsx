@@ -1,5 +1,5 @@
 /**
- * ProgramsPage — Programs library + weekly drag-and-drop workout builder.
+ * ProgramsPage · Programs library + weekly drag-and-drop workout builder.
  *
  * Left: program list (create / rename / delete / duplicate).
  * Right: for the selected program, an exercises sidebar (search + muscle-group
@@ -24,6 +24,8 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import {
+  ArrowDown,
+  ArrowUp,
   ClipboardList,
   CopyPlus,
   Dumbbell,
@@ -60,6 +62,7 @@ import {
   listExercises,
   listPrograms,
   removeWorkoutExercise,
+  reorderWorkoutExercises,
   updateProgram,
   updateWorkoutExercise,
   type Difficulty,
@@ -339,12 +342,18 @@ function DraggableExercise({ exercise }: { exercise: Exercise }) {
 
 function DayExerciseRow({
   we,
+  isFirst,
+  isLast,
   onSave,
   onRemove,
+  onMove,
 }: {
   we: WorkoutExercise;
+  isFirst: boolean;
+  isLast: boolean;
   onSave: (id: string, sets: number, reps: string) => void;
   onRemove: (we: WorkoutExercise) => void;
+  onMove: (we: WorkoutExercise, direction: -1 | 1) => void;
 }) {
   const [sets, setSets] = useState(String(we.sets));
   const [reps, setReps] = useState(we.reps);
@@ -386,6 +395,24 @@ function DayExerciseRow({
           />
         </div>
       </div>
+      <IconButton
+        size="sm"
+        aria-label="Помести нагоре"
+        title="Помести нагоре"
+        disabled={isFirst}
+        onClick={() => onMove(we, -1)}
+      >
+        <ArrowUp size={13} />
+      </IconButton>
+      <IconButton
+        size="sm"
+        aria-label="Помести надолу"
+        title="Помести надолу"
+        disabled={isLast}
+        onClick={() => onMove(we, 1)}
+      >
+        <ArrowDown size={13} />
+      </IconButton>
       <IconButton size="sm" aria-label="Отстрани" title="Отстрани" onClick={() => onRemove(we)}>
         <X size={13} />
       </IconButton>
@@ -400,12 +427,14 @@ function DayColumn({
   workout,
   onSave,
   onRemove,
+  onMove,
   onAdd,
 }: {
   day: { day: number; full: string; short: string };
   workout: WorkoutWithExercises | undefined;
   onSave: (id: string, sets: number, reps: string) => void;
   onRemove: (we: WorkoutExercise) => void;
+  onMove: (we: WorkoutExercise, direction: -1 | 1) => void;
   onAdd: (dayNumber: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day.day}` });
@@ -423,8 +452,16 @@ function DayColumn({
             {isOver ? 'Пушти тука' : 'Ден за одмор · повлечи вежба'}
           </div>
         ) : (
-          list.map((we) => (
-            <DayExerciseRow key={we.id} we={we} onSave={onSave} onRemove={onRemove} />
+          list.map((we, index) => (
+            <DayExerciseRow
+              key={we.id}
+              we={we}
+              isFirst={index === 0}
+              isLast={index === list.length - 1}
+              onSave={onSave}
+              onRemove={onRemove}
+              onMove={onMove}
+            />
           ))
         )}
       </div>
@@ -592,6 +629,39 @@ const ProgramsPage = () => {
     });
   };
 
+  /**
+   * Move an exercise one slot up/down inside its day. Optimistic reorder in
+   * state; reorderWorkoutExercises persists order_index for the moved rows
+   * (it receives the rows with their OLD order_index so it writes only the
+   * ones whose position changed). On failure: toast + reload the week.
+   */
+  const handleMoveExercise = async (we: WorkoutExercise, direction: -1 | 1) => {
+    const workout = week.find((w) => w.workout_exercises.some((x) => x.id === we.id));
+    if (!workout) return;
+
+    const list = [...workout.workout_exercises];
+    const index = list.findIndex((x) => x.id === we.id);
+    const targetIndex = index + direction;
+    if (index === -1 || targetIndex < 0 || targetIndex >= list.length) return;
+
+    const [moved] = list.splice(index, 1);
+    list.splice(targetIndex, 0, moved);
+
+    setWeek((prev) =>
+      prev.map((w) =>
+        w.id === workout.id
+          ? { ...w, workout_exercises: list.map((x, i) => ({ ...x, order_index: i + 1 })) }
+          : w,
+      ),
+    );
+
+    const res = await reorderWorkoutExercises(list);
+    if (!res.success) {
+      toast.error(res.error ?? 'Не успеа промената на редоследот.');
+      if (selectedId) await loadWeek(selectedId);
+    }
+  };
+
   const handleRemoveExercise = async (we: WorkoutExercise) => {
     setWeek((prev) =>
       prev.map((w) => ({
@@ -615,7 +685,7 @@ const ProgramsPage = () => {
         <div>
           <h1 className="u-page-title">Програми</h1>
           <p className="u-muted">
-            Гради неделни програми — повлечи вежби во деновите од неделата.
+            Гради неделни програми · повлечи вежби во деновите од неделата.
           </p>
         </div>
         <Button
@@ -723,7 +793,7 @@ const ProgramsPage = () => {
                 onDragEnd={handleDragEnd}
               >
                 <div className="pb-builder">
-                  {/* Weekly grid — two stacked rows (Пон–Чет, Пет–Нед) so the
+                  {/* Weekly grid · two stacked rows (Пон–Чет, Пет–Нед) so the
                       full week fits without shrinking cells or scrolling. */}
                   <div className="pb-weeks">
                     {loadingWeek ? (
@@ -740,6 +810,7 @@ const ProgramsPage = () => {
                                   workout={workoutByDay.get(d.day)}
                                   onSave={handleSaveExercise}
                                   onRemove={handleRemoveExercise}
+                                  onMove={handleMoveExercise}
                                   onAdd={(day) => setPicker({ open: true, day })}
                                 />
                               ))}

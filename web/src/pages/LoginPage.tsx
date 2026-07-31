@@ -1,5 +1,5 @@
 /**
- * LoginPage — passwordless OTP in two steps.
+ * LoginPage · passwordless OTP in two steps.
  *   1. Email  -> requestOtp  -> Supabase sends a 6-digit code
  *   2. Code   -> verifyOtp   -> session created, redirect to /dashboard
  * If already signed in, bounce straight to /dashboard.

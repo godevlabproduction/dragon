@@ -6,7 +6,7 @@ export interface IconButtonProps
   size?: 'sm' | 'md' | 'lg';
   /** 'danger' colors the hover state red (destructive actions). */
   variant?: 'default' | 'danger';
-  /** Required — icon-only buttons need an accessible name. */
+  /** Required · icon-only buttons need an accessible name. */
   'aria-label': string;
   children: React.ReactNode;
 }

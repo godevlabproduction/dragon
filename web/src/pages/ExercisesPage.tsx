@@ -1,5 +1,5 @@
 /**
- * ExercisesPage — the exercise library. Searchable + muscle-group filtered
+ * ExercisesPage · the exercise library. Searchable + muscle-group filtered
  * table; create / edit via a Modal form; delete with confirm.
  */
 
@@ -255,7 +255,7 @@ const ExercisesPage = () => {
       header: 'Бесплатна',
       align: 'center',
       width: '120px',
-      render: (ex) => (ex.is_starter_exercise ? <Badge tone="primary">Да</Badge> : <span className="u-subtle">—</span>),
+      render: (ex) => (ex.is_starter_exercise ? <Badge tone="primary">Да</Badge> : <span className="u-subtle">-</span>),
     },
     {
       key: 'actions',

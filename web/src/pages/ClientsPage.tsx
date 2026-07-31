@@ -1,5 +1,5 @@
 /**
- * ClientsPage — searchable table of all clients (non-trainer profiles).
+ * ClientsPage · searchable table of all clients (non-trainer profiles).
  * Row click navigates to /clients/:id. Columns: name, email/username,
  * last workout, active program?, active meal plan?.
  */
@@ -72,7 +72,7 @@ const ClientsPage = () => {
       align: 'center',
       width: '130px',
       render: (c) =>
-        c.hasProgram ? <Badge tone="success">Активна</Badge> : <Badge tone="neutral">—</Badge>,
+        c.hasProgram ? <Badge tone="success">Активна</Badge> : <Badge tone="neutral">-</Badge>,
     },
     {
       key: 'meal',
@@ -80,7 +80,7 @@ const ClientsPage = () => {
       align: 'center',
       width: '130px',
       render: (c) =>
-        c.hasMealPlan ? <Badge tone="success">Активна</Badge> : <Badge tone="neutral">—</Badge>,
+        c.hasMealPlan ? <Badge tone="success">Активна</Badge> : <Badge tone="neutral">-</Badge>,
     },
   ];
 

@@ -1,5 +1,5 @@
 /**
- * FeedPage — coach broadcast feed and group management.
+ * FeedPage · coach broadcast feed and group management.
  *
  * Feed tab: compose a post (text + optional image URL) and manage existing
  * coach posts (delete). Groups tab: list/create/delete groups and, per group,
@@ -7,14 +7,16 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Trash2, Plus, Users, Rss, UserPlus, UserMinus } from 'lucide-react';
-import { Button, Card, Field, Modal, EmptyState, Spinner, Badge, Tabs, Textarea, useToast } from '../components/ui';
+import { Trash2, Plus, Users, Rss, UserPlus, UserMinus, Megaphone, Check, Hourglass } from 'lucide-react';
+import { Button, Card, Field, Modal, EmptyState, Spinner, Badge, Tabs, Textarea, ConfirmDialog, useToast } from '../components/ui';
 import {
   useCoachFeed,
+  usePendingPosts,
   useGroups,
   useClients,
   type CoachGroup,
   type ClientProfile,
+  type PendingPost,
 } from '../lib/feed';
 import './FeedPage.css';
 
@@ -30,6 +32,77 @@ const Avatar = ({ name, url }: { name: string; url: string | null }) => (
     {url ? <img src={url} alt="" /> : initials(name)}
   </span>
 );
+
+/* ----------------------- Pending approvals ----------------------- */
+
+const PendingSection = () => {
+  const { posts, loading, approvePost, rejectPost } = usePendingPosts();
+  const toast = useToast();
+  const [rejecting, setRejecting] = useState<PendingPost | null>(null);
+
+  if (loading || posts.length === 0) return null;
+
+  const approve = async (p: PendingPost) => {
+    const res = await approvePost(p.id);
+    if (res.success) toast.success('Објавата е одобрена.');
+    else toast.error(res.error ?? 'Објавата не е одобрена.');
+  };
+
+  const reject = async () => {
+    if (!rejecting) return;
+    const res = await rejectPost(rejecting.id);
+    setRejecting(null);
+    if (res.success) toast.success('Објавата е избришана.');
+    else toast.error(res.error ?? 'Објавата не е избришана.');
+  };
+
+  return (
+    <Card title={`За одобрување (${posts.length})`}>
+      <div className="pending-list">
+        {posts.map((p) => (
+          <article key={p.id} className="post post--flat">
+            <div className="post__head">
+              <span>
+                <strong>{p.author_name}</strong>
+                <span className="post__date" style={{ marginLeft: 8 }}>
+                  {dateMk(p.created_at)}
+                  {p.group_name ? ` · ${p.group_name}` : ''}
+                </span>
+              </span>
+              <Badge tone="warning">
+                <Hourglass size={12} aria-hidden /> Чека одобрување
+              </Badge>
+            </div>
+            <div className="post__content">{p.content}</div>
+            {p.image_url && <img className="post__img" src={p.image_url} alt="" />}
+            <div className="u-row u-gap-xs" style={{ marginTop: 8 }}>
+              <Button size="sm" leftIcon={<Check size={15} />} onClick={() => approve(p)}>
+                Одобри
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<Trash2 size={15} />}
+                onClick={() => setRejecting(p)}
+              >
+                Избриши
+              </Button>
+            </div>
+          </article>
+        ))}
+      </div>
+
+      <ConfirmDialog
+        open={Boolean(rejecting)}
+        title="Избриши објава"
+        message="Објавата на клиентот ќе биде избришана без да се објави."
+        confirmLabel="Избриши"
+        onConfirm={reject}
+        onClose={() => setRejecting(null)}
+      />
+    </Card>
+  );
+};
 
 /* --------------------------- Feed tab --------------------------- */
 
@@ -49,7 +122,8 @@ const FeedTab = () => {
     if (res.success) {
       setContent('');
       setImageUrl('');
-      toast.success('Објавата е споделена.');
+      // Public (non-group) posts are push-notified to every client by the backend.
+      toast.success('Објавено и испратено до сите клиенти.');
     } else {
       setErr(res.error ?? 'Грешка при објавување.');
     }
@@ -79,8 +153,14 @@ const FeedTab = () => {
               Објави
             </Button>
           </div>
+          <p className="composer-hint">
+            <Megaphone size={14} aria-hidden />
+            Јавната објава се испраќа како известување до сите клиенти.
+          </p>
         </div>
       </Card>
+
+      <PendingSection />
 
       {loading ? (
         <Spinner center label="Вчитување објави" />

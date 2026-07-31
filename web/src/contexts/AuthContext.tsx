@@ -1,5 +1,5 @@
 /**
- * AuthContext — passwordless OTP auth for the coach dashboard.
+ * AuthContext · passwordless OTP auth for the coach dashboard.
  *
  * Flow:
  *   requestOtp(email)          -> Supabase emails a 6-digit code
@@ -8,7 +8,7 @@
  * gate itself lives in TrainerGuard; here we only surface session + profile.
  *
  * We intentionally do NOT sign the user out on transient profile-load
- * errors (network, RLS hiccup) — only when the row is genuinely absent,
+ * errors (network, RLS hiccup) · only when the row is genuinely absent,
  * which means the account has no profile and cannot be a coach.
  */
 
@@ -61,7 +61,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!active) return;
 
         if (error) {
-          // Transient (network / RLS) — keep the session, don't sign out.
+          // Transient (network / RLS) · keep the session, don't sign out.
           console.error('Профилот не се вчита (привремена грешка):', error.message);
           setProfile(null);
           return;

@@ -1,10 +1,10 @@
 /**
- * chatMedia.ts — upload audio / image / video into the private `chat-media`
+ * chatMedia.ts · upload audio / image / video into the private `chat-media`
  * bucket and return a long-lived signed URL to store on the message.
  *
  * Files live under `chat-media/{userId}/{uuid}.ext` (per-user folder, enforced
  * by storage RLS). We sign the object for a year and store that URL on the
- * message — recipients load it directly, no recipient-side read policy needed.
+ * message · recipients load it directly, no recipient-side read policy needed.
  */
 
 import { supabase } from '../services/supabase';
