@@ -52,6 +52,13 @@ export interface MealPlanOption {
   description: string | null;
 }
 
+export interface CurrentWeeklyPlanDay {
+  day_number: number;
+  day_name: string;
+  is_rest_day: boolean;
+  workout: { id: string; name: string } | null;
+}
+
 export interface CurrentWeeklyPlan {
   id: string;
   user_id: string;
@@ -61,6 +68,7 @@ export interface CurrentWeeklyPlan {
   end_date: string;
   coach_notes: string | null;
   program: { name: string } | null;
+  workout_days: CurrentWeeklyPlanDay[];
 }
 
 export interface CurrentMealAssignment {
@@ -132,6 +140,32 @@ export interface RecentWorkoutRow {
   exercises: LoggedExercise[];
 }
 
+export interface NutritionEntryRow {
+  id: string;
+  name: string;
+  calories: number;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  eaten_at: string;
+  meal_plan_item_id: string | null;
+  created_at: string;
+}
+
+export interface NutritionDayTotals {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+export interface NutritionDayRow {
+  /** YYYY-MM-DD */
+  date: string;
+  entries: NutritionEntryRow[];
+  totals: NutritionDayTotals;
+}
+
 export const MEASUREMENT_FIELDS: { key: keyof BodyMeasurementRow; label: string }[] = [
   { key: 'chest_cm', label: 'Гради' },
   { key: 'waist_cm', label: 'Половина' },
@@ -150,8 +184,43 @@ const PHOTO_TYPE_LABELS_MK: Record<string, string> = {
 
 export const photoTypeLabel = (type: string): string => PHOTO_TYPE_LABELS_MK[type] || type;
 
-/** Monday=1..Sunday=7 → the day numbers that carry a workout (Mon/Wed/Fri). */
-const WORKOUT_DAY_NUMBERS = [1, 3, 5];
+/**
+ * Build the week's 7 workout_days rows from a program's workouts, honoring
+ * each workout's own day_number (set via the ProgramsPage weekly grid)
+ * instead of forcing a fixed Mon/Wed/Fri template. Workouts without an
+ * explicit day_number (legacy/never-placed-on-the-grid) fill whatever days
+ * are still open, in order, so nothing gets silently dropped or duplicated
+ * onto a day another workout already owns.
+ */
+const buildWorkoutDayRows = (
+  workoutList: { id: string; day_number: number | null }[],
+  weeklyPlanId: string
+) => {
+  const assigned = new Map<number, { id: string }>();
+  const unplaced: { id: string }[] = [];
+  for (const w of workoutList) {
+    if (w.day_number != null && w.day_number >= 1 && w.day_number <= 7 && !assigned.has(w.day_number)) {
+      assigned.set(w.day_number, w);
+    } else {
+      unplaced.push(w);
+    }
+  }
+  for (let day = 1; day <= 7 && unplaced.length; day++) {
+    if (!assigned.has(day)) assigned.set(day, unplaced.shift()!);
+  }
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const dayNumber = index + 1;
+    const workout = assigned.get(dayNumber);
+    return {
+      weekly_plan_id: weeklyPlanId,
+      day_number: dayNumber,
+      day_name: DAYS_OF_WEEK_MK[index],
+      workout_id: workout?.id ?? null,
+      is_rest_day: !workout,
+    };
+  });
+};
 
 const DAYS_OF_WEEK_MK = [
   'Понеделник',
@@ -296,6 +365,7 @@ export interface ClientDetailData {
   photos: ProgressPhotoRow[];
   prs: PrRow[];
   recentWorkouts: RecentWorkoutRow[];
+  nutritionLog: NutritionDayRow[];
 }
 
 const EMPTY_DETAIL: ClientDetailData = {
@@ -310,6 +380,7 @@ const EMPTY_DETAIL: ClientDetailData = {
   photos: [],
   prs: [],
   recentWorkouts: [],
+  nutritionLog: [],
 };
 
 /** eaten vs planned meals for the current week (Mon..today) on the active plan. */
@@ -397,6 +468,51 @@ const fetchRecentWorkouts = async (clientId: string): Promise<RecentWorkoutRow[]
   }));
 };
 
+/** Number of calendar days (including today) covered by the nutrition log strip. */
+const NUTRITION_LOG_DAYS = 14;
+
+/**
+ * Client's logged meals for the last 14 calendar days, bucketed one entry-list
+ * per day (oldest first, today last) so the UI can render a fixed-width date
+ * strip even for days with nothing logged.
+ */
+const fetchNutritionLog = async (clientId: string): Promise<NutritionDayRow[]> => {
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(today.getDate() - (NUTRITION_LOG_DAYS - 1));
+  const startDate = localDateString(start);
+
+  const { data, error } = await supabase
+    .from('nutrition_entries')
+    .select('id, name, calories, protein_g, carbs_g, fat_g, eaten_at, meal_plan_item_id, created_at')
+    .eq('user_id', clientId)
+    .gte('eaten_at', startDate)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+
+  const byDate: Record<string, NutritionEntryRow[]> = {};
+  ((data ?? []) as NutritionEntryRow[]).forEach((row) => {
+    (byDate[row.eaten_at] ??= []).push(row);
+  });
+
+  return Array.from({ length: NUTRITION_LOG_DAYS }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const date = localDateString(d);
+    const entries = byDate[date] ?? [];
+    const totals = entries.reduce<NutritionDayTotals>(
+      (acc, e) => ({
+        calories: acc.calories + (e.calories || 0),
+        protein_g: acc.protein_g + (e.protein_g || 0),
+        carbs_g: acc.carbs_g + (e.carbs_g || 0),
+        fat_g: acc.fat_g + (e.fat_g || 0),
+      }),
+      { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 }
+    );
+    return { date, entries, totals };
+  });
+};
+
 const fetchSignedPhotos = async (clientId: string): Promise<ProgressPhotoRow[]> => {
   const { data, error } = await supabase
     .from('progress_photos')
@@ -441,6 +557,7 @@ export const useClientDetail = (clientId: string) => {
         compliance,
         recentWorkouts,
         photos,
+        nutritionLog,
       ] = await Promise.all([
         supabase
           .from('profiles')
@@ -451,7 +568,9 @@ export const useClientDetail = (clientId: string) => {
           .maybeSingle(),
         supabase
           .from('weekly_plans')
-          .select('id, user_id, program_id, week_number, start_date, end_date, coach_notes, program:programs(name)')
+          .select(
+            'id, user_id, program_id, week_number, start_date, end_date, coach_notes, program:programs(name), workout_days(day_number, day_name, is_rest_day, workout:workouts(id, name))'
+          )
           .eq('user_id', clientId)
           .eq('start_date', start)
           .order('created_at', { ascending: false })
@@ -484,6 +603,7 @@ export const useClientDetail = (clientId: string) => {
         fetchCompliance(clientId),
         fetchRecentWorkouts(clientId),
         fetchSignedPhotos(clientId),
+        fetchNutritionLog(clientId),
       ]);
 
       if (profileRes.error) throw profileRes.error;
@@ -518,6 +638,7 @@ export const useClientDetail = (clientId: string) => {
         photos,
         prs,
         recentWorkouts,
+        nutritionLog,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Грешка при вчитување на клиентот.';
@@ -566,12 +687,12 @@ export const assignProgram = async (
 
     const { data: workouts, error: workoutsError } = await supabase
       .from('workouts')
-      .select('id')
+      .select('id, day_number')
       .eq('program_id', programId)
       .order('created_at', { ascending: true });
     if (workoutsError) throw workoutsError;
 
-    const workoutList = (workouts ?? []) as { id: string }[];
+    const workoutList = (workouts ?? []) as { id: string; day_number: number | null }[];
 
     const { data: newPlan, error: planError } = await supabase
       .from('weekly_plans')
@@ -587,19 +708,7 @@ export const assignProgram = async (
       .single();
     if (planError) throw planError;
 
-    const dayRows = Array.from({ length: 7 }, (_, index) => {
-      const dayNumber = index + 1;
-      const slotIndex = WORKOUT_DAY_NUMBERS.indexOf(dayNumber);
-      const hasWorkoutSlot = slotIndex !== -1 && workoutList.length > 0;
-      const workoutId = hasWorkoutSlot ? workoutList[slotIndex % workoutList.length].id : null;
-      return {
-        weekly_plan_id: (newPlan as { id: string }).id,
-        day_number: dayNumber,
-        day_name: DAYS_OF_WEEK_MK[index],
-        workout_id: workoutId,
-        is_rest_day: !workoutId,
-      };
-    });
+    const dayRows = buildWorkoutDayRows(workoutList, (newPlan as { id: string }).id);
 
     const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
     if (daysError) throw daysError;

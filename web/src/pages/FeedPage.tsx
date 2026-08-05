@@ -7,8 +7,9 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Trash2, Plus, Users, Rss, UserPlus, UserMinus, Megaphone, Check, Hourglass } from 'lucide-react';
+import { Trash2, Plus, Users, Rss, UserPlus, UserMinus, Megaphone, Check, Hourglass, Image as ImageIcon, X } from 'lucide-react';
 import { Button, Card, Field, Modal, EmptyState, Spinner, Badge, Tabs, Textarea, ConfirmDialog, useToast } from '../components/ui';
+import { uploadToR2 } from '../lib/r2Upload';
 import {
   useCoachFeed,
   usePendingPosts,
@@ -23,6 +24,21 @@ import './FeedPage.css';
 const dateMk = (iso: string) => new Date(iso).toLocaleDateString('mk-MK', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const nameOf = (p: ClientProfile) => p.full_name || p.username;
+
+/** Downscale to max 1600px JPEG so feed photos stay light. */
+async function downscaleImage(file: File, maxPx: number): Promise<File> {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, maxPx / Math.max(bmp.width, bmp.height));
+  if (scale === 1 && file.type === 'image/jpeg') return file;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/jpeg', 0.85),
+  );
+  return new File([blob ?? file], 'post.jpg', { type: 'image/jpeg' });
+}
 
 const initials = (name: string) =>
   name.split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
@@ -111,8 +127,24 @@ const FeedTab = () => {
   const toast = useToast();
   const [content, setContent] = useState('');
   const [imageUrl, setImageUrl] = useState('');
+  const [imgPct, setImgPct] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const onPickImage = async (file: File | undefined) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    setImgPct(0);
+    try {
+      const scaled = await downscaleImage(file, 1600);
+      const res = await uploadToR2(scaled, 'thumbnail', setImgPct);
+      if (res.success && res.url) setImageUrl(res.url);
+      else toast.error(res.error ?? 'Прикачувањето не успеа.');
+    } catch {
+      toast.error('Прикачувањето не успеа.');
+    } finally {
+      setImgPct(null);
+    }
+  };
 
   const submit = async () => {
     if (!content.trim() || busy) return;
@@ -141,12 +173,35 @@ const FeedTab = () => {
             placeholder="Сподели известување со сите клиенти…"
             aria-label="Содржина на објавата"
           />
-          <Field
-            label="Слика (URL, опционално)"
-            value={imageUrl}
-            onChange={(e) => setImageUrl(e.target.value)}
-            placeholder="https://…"
-          />
+          <div className="composer-field-label">Слика (опционално)</div>
+          {imageUrl ? (
+            <div className="composer-imgpreview">
+              <img src={imageUrl} alt="" />
+              <button
+                type="button"
+                className="composer-imgpreview__remove"
+                onClick={() => setImageUrl('')}
+                aria-label="Отстрани слика"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ) : (
+            <label className={`composer-imgpick${imgPct !== null ? ' composer-imgpick--busy' : ''}`}>
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                disabled={imgPct !== null}
+                onChange={(e) => {
+                  void onPickImage(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <ImageIcon size={15} aria-hidden />
+              {imgPct !== null ? `Се прикачува… ${imgPct}%` : 'Додади слика'}
+            </label>
+          )}
           {err && <span style={{ color: 'var(--color-danger)', fontSize: 'var(--fs-sm)' }}>{err}</span>}
           <div>
             <Button onClick={submit} disabled={!content.trim() || busy} leftIcon={<Plus size={16} />}>

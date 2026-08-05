@@ -40,6 +40,7 @@ import {
   Card,
   Button,
   Badge,
+  Chip,
   ConfirmDialog,
   Spinner,
   EmptyState,
@@ -59,6 +60,7 @@ import {
   type ClientRow,
   type BodyMeasurementRow,
 } from '../lib/clients';
+import { PROGRAM_DAYS } from '../lib/programs';
 
 const displayName = (c: ClientRow | null): string =>
   c ? c.full_name?.trim() || c.username : 'Клиент';
@@ -141,6 +143,7 @@ const ClientDetailPage = () => {
     photos,
     prs,
     recentWorkouts,
+    nutritionLog,
   } = data;
 
   const toast = useToast();
@@ -157,11 +160,24 @@ const ClientDetailPage = () => {
   } | null>(null);
   /** Which recent workout row is expanded to its set-by-set drill-down. */
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
+  /** Selected date (YYYY-MM-DD) in the nutrition log strip. */
+  const [selectedNutritionDate, setSelectedNutritionDate] = useState<string | null>(null);
 
   // Keep the note textarea in sync when the plan (re)loads.
   useEffect(() => {
     setNote(currentPlan?.coach_notes ?? '');
   }, [currentPlan?.id, currentPlan?.coach_notes]);
+
+  // Default the nutrition log selection to the most recent day with entries
+  // (falling back to today), keeping the current pick if it's still in range.
+  useEffect(() => {
+    if (nutritionLog.length === 0) return;
+    setSelectedNutritionDate((prev) => {
+      if (prev && nutritionLog.some((d) => d.date === prev)) return prev;
+      const withEntries = [...nutritionLog].reverse().find((d) => d.entries.length > 0);
+      return (withEntries ?? nutritionLog[nutritionLog.length - 1]).date;
+    });
+  }, [nutritionLog]);
 
   const weightPoints = useMemo(
     () =>
@@ -188,6 +204,11 @@ const ClientDetailPage = () => {
   const sortedPrs = useMemo(
     () => [...prs].sort((a, b) => new Date(b.achieved_at).getTime() - new Date(a.achieved_at).getTime()),
     [prs]
+  );
+
+  const selectedNutritionDay = useMemo(
+    () => nutritionLog.find((d) => d.date === selectedNutritionDate) ?? null,
+    [nutritionLog, selectedNutritionDate]
   );
 
   /* -------------------------- actions -------------------------- */
@@ -544,6 +565,39 @@ const ClientDetailPage = () => {
             </div>
           </div>
 
+          {currentPlan && (
+            <div className="u-row u-wrap u-gap-sm">
+              {PROGRAM_DAYS.map(({ day, full, short }) => {
+                const dayRow = currentPlan.workout_days?.find((d) => d.day_number === day);
+                const workoutName = dayRow?.workout?.name ?? null;
+                return (
+                  <div
+                    key={day}
+                    className="u-col u-gap-xs"
+                    title={full}
+                    style={{
+                      flex: '1 1 90px',
+                      minWidth: 90,
+                      padding: '10px 8px',
+                      borderRadius: 10,
+                      border: '1px solid var(--color-border)',
+                      background: workoutName ? 'var(--color-primary-soft)' : 'var(--color-surface)',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <span className="u-muted" style={{ fontSize: 12, fontWeight: 600 }}>
+                      {short}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: workoutName ? 600 : 400 }}>
+                      {workoutName ?? 'Одмор'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <div className="u-row u-wrap u-gap-sm" style={{ alignItems: 'flex-end' }}>
             <div className="field u-grow" style={{ minWidth: 220 }}>
               <label className="field__label">
@@ -638,6 +692,89 @@ const ClientDetailPage = () => {
               </Button>
             )}
           </div>
+        </div>
+      </Card>
+
+      {/* Nutrition log */}
+      <Card
+        title={
+          <span className="u-row u-gap-sm" style={{ alignItems: 'center' }}>
+            <Utensils size={18} style={{ color: 'var(--color-primary)' }} /> Исхрана
+          </span>
+        }
+      >
+        <div className="u-col u-gap-md">
+          <div className="u-row u-gap-sm u-wrap" role="tablist" aria-label="Избери ден">
+            {nutritionLog.map((day) => (
+              <Chip
+                key={day.date}
+                selected={day.date === selectedNutritionDate}
+                onClick={() => setSelectedNutritionDate(day.date)}
+              >
+                {fmtDate(day.date)}
+              </Chip>
+            ))}
+          </div>
+
+          {selectedNutritionDay && selectedNutritionDay.entries.length > 0 ? (
+            <div className="u-col u-gap-md">
+              <div className="stat-grid">
+                <div className="u-col" style={{ gap: 2 }}>
+                  <span className="u-muted" style={{ fontSize: 'var(--fs-sm)' }}>
+                    Калории
+                  </span>
+                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>
+                    {Math.round(selectedNutritionDay.totals.calories)} кал
+                  </span>
+                </div>
+                <div className="u-col" style={{ gap: 2 }}>
+                  <span className="u-muted" style={{ fontSize: 'var(--fs-sm)' }}>
+                    Протеини
+                  </span>
+                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>
+                    {fmtNum(selectedNutritionDay.totals.protein_g)} г
+                  </span>
+                </div>
+                <div className="u-col" style={{ gap: 2 }}>
+                  <span className="u-muted" style={{ fontSize: 'var(--fs-sm)' }}>
+                    Јаглехидрати
+                  </span>
+                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>
+                    {fmtNum(selectedNutritionDay.totals.carbs_g)} г
+                  </span>
+                </div>
+                <div className="u-col" style={{ gap: 2 }}>
+                  <span className="u-muted" style={{ fontSize: 'var(--fs-sm)' }}>
+                    Масти
+                  </span>
+                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600 }}>
+                    {fmtNum(selectedNutritionDay.totals.fat_g)} г
+                  </span>
+                </div>
+              </div>
+
+              <div className="u-col">
+                {selectedNutritionDay.entries.map((entry, i) => (
+                  <div
+                    key={entry.id}
+                    className="u-row u-between u-wrap u-gap-sm"
+                    style={{
+                      padding: '10px 0',
+                      borderTop: i === 0 ? 'none' : '1px solid var(--color-border)',
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>{entry.name}</span>
+                    <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--color-text-muted)' }}>
+                      {Math.round(entry.calories)} кал · Б {fmtNum(entry.protein_g ?? 0)} · Ј{' '}
+                      {fmtNum(entry.carbs_g ?? 0)} · М {fmtNum(entry.fat_g ?? 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <EmptyState compact title="Нема запишана исхрана за овој ден." />
+          )}
         </div>
       </Card>
 

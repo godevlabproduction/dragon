@@ -14,6 +14,9 @@ import { ToastProvider } from './components/ui';
 import TrainerGuard from './guards/TrainerGuard';
 import AppShell from './components/layout/AppShell';
 import LoginPage from './pages/LoginPage';
+import SupportPage from './pages/SupportPage';
+import PrivacyPage from './pages/PrivacyPage';
+import DeleteAccountPage from './pages/DeleteAccountPage';
 import DashboardPage from './pages/DashboardPage';
 import ClientsPage from './pages/ClientsPage';
 import ClientDetailPage from './pages/ClientDetailPage';
@@ -32,6 +35,9 @@ function App() {
         <ToastProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/support" element={<SupportPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/delete-account" element={<DeleteAccountPage />} />
 
           <Route element={<TrainerGuard />}>
             <Route element={<AppShell />}>

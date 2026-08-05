@@ -50,9 +50,6 @@ const ClientsPage = () => {
       render: (c) => (
         <div className="u-col" style={{ gap: 2 }}>
           <span style={{ fontWeight: 600 }}>{displayName(c)}</span>
-          {c.subscription_tier === 'premium' && (
-            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--color-primary)' }}>Премиум</span>
-          )}
         </div>
       ),
     },
