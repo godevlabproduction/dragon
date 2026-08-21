@@ -1,5 +1,5 @@
 -- ============================================================
--- DRAGON — Phase 2C demo seed.
+-- DRAGON. Phase 2C demo seed.
 -- Seeds macro goals, a weekly meal plan + assignment, today's
 -- checked-off breakfast, and a body-measurements trend for the
 -- demo client (gogevgelija@gmail.com), assigned by a trainer
@@ -24,7 +24,7 @@ BEGIN
 
   -- Clean today's seeded check-off BEFORE deleting the plan: the plan
   -- delete cascades to meal_plan_items, whose FK on nutrition_entries is
-  -- ON DELETE SET NULL — deleting the plan first would orphan the row
+  -- ON DELETE SET NULL. deleting the plan first would orphan the row
   -- (meal_plan_item_id = NULL) where the IS NOT NULL cleanup can't see it.
   -- The name predicate also sweeps orphans left by earlier seed versions.
   DELETE FROM nutrition_entries
@@ -35,7 +35,7 @@ BEGIN
 
   -- meal plan
   -- Timezone note: CURRENT_DATE is the DB's date (UTC). Run during normal
-  -- daytime hours — between 00:00 and 02:00 Skopje time the seeded
+  -- daytime hours. between 00:00 and 02:00 Skopje time the seeded
   -- check-off would land on the previous local day.
   DELETE FROM meal_plans WHERE name = 'Демо режим на исхрана';
   INSERT INTO meal_plans (name, description, created_by)
@@ -76,5 +76,5 @@ BEGIN
     left_leg_cm = EXCLUDED.left_leg_cm, right_leg_cm = EXCLUDED.right_leg_cm;
 
   -- Note: get_prs(v_client) already returns rows from existing demo_seed.sql
-  -- workout logs (rising bench weights) — no extra workout_logs needed here.
+  -- workout logs (rising bench weights). no extra workout_logs needed here.
 END $$;

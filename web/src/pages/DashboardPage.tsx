@@ -122,7 +122,10 @@ const DashboardPage = () => {
           .from('profiles')
           .select('*', { count: 'exact', head: true })
           .eq('is_trainer', false),
-        supabase.from('meal_plan_assignments').select('*', { count: 'exact', head: true }),
+        supabase
+          .from('meal_plan_assignments')
+          .select('*', { count: 'exact', head: true })
+          .eq('is_active', true),
         supabase.from('programs').select('*', { count: 'exact', head: true }),
         coachId
           ? supabase

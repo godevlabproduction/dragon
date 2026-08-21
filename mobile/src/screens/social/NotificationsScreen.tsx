@@ -1,5 +1,5 @@
 /**
- * NotificationsScreen — activity feed; opening it marks everything read.
+ * NotificationsScreen · activity feed; opening it marks everything read.
  */
 
 import React, { useEffect } from 'react';
@@ -15,12 +15,13 @@ import {
   Megaphone,
   Users,
 } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { ScreenContainer, ScreenErrorBoundary, SkeletonRows } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
 import { timeAgoMk } from '../../components/social/PostCard';
 import { useNotifications } from '../../hooks/useNotifications';
 import { AppNotification } from '../../types/social';
-import { FONTS } from '../../utils/constants';
+import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -47,16 +48,50 @@ const NotificationsContent: React.FC = () => {
     markAllRead();
   }, []);
 
-  const handleOpen = (n: AppNotification) => {
-    if (n.type === 'friend_request' || n.type === 'friend_accept') {
-      navigation.navigate('Friends');
-    } else if (n.post_id) {
-      navigation.navigate('Comments', { postId: n.post_id });
-    }
-  };
+  const handleOpen = React.useCallback(
+    (n: AppNotification) => {
+      if (n.type === 'friend_request' || n.type === 'friend_accept') {
+        navigation.navigate('Friends');
+      } else if (n.post_id) {
+        navigation.navigate('Comments', { postId: n.post_id });
+      }
+    },
+    [navigation]
+  );
+
+  const renderItem = React.useCallback(
+    ({ item }: { item: AppNotification }) => {
+      const meta = TYPE_META[item.type];
+      const Icon = meta.icon;
+      const actorName = item.actor?.full_name || item.actor?.username || 'Некој';
+      return (
+        <TouchableOpacity
+          style={[styles.row, !item.read && styles.rowUnread]}
+          activeOpacity={0.75}
+          onPress={() => handleOpen(item)}
+        >
+          <View style={styles.avatarWrap}>
+            <Avatar
+              imageUrl={item.actor?.avatar_url}
+              initials={actorName[0]?.toUpperCase() || '?'}
+              size={44}
+            />
+            <View style={styles.typeIcon}>
+              <Icon size={11} color={colors.onPrimary} />
+            </View>
+          </View>
+          <View style={styles.rowText}>
+            <Text style={styles.rowMessage}>{meta.text(actorName)}</Text>
+            <Text style={styles.rowTime}>{timeAgoMk(item.created_at)}</Text>
+          </View>
+        </TouchableOpacity>
+      );
+    },
+    [styles, colors, handleOpen]
+  );
 
   return (
-    <ScreenContainer loading={loading} scrollable={false} hasDock={false}>
+    <ScreenContainer scrollable={false} hasDock={false}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ArrowLeft size={22} color={colors.text} />
@@ -70,41 +105,17 @@ const NotificationsContent: React.FC = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Bell size={28} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>Нема известувања</Text>
-            <Text style={styles.emptySubtitle}>
-              Активноста од пријателите и групите ќе се појави тука.
-            </Text>
-          </View>
+          loading ? (
+            <SkeletonRows count={6} />
+          ) : (
+            <EmptyState
+              iconElement={<Bell size={30} color={colors.textMuted} />}
+              title="Нема известувања"
+              description="Активноста од пријателите и групите ќе се појави тука."
+            />
+          )
         }
-        renderItem={({ item }) => {
-          const meta = TYPE_META[item.type];
-          const Icon = meta.icon;
-          const actorName = item.actor?.full_name || item.actor?.username || 'Некој';
-          return (
-            <TouchableOpacity
-              style={[styles.row, !item.read && styles.rowUnread]}
-              activeOpacity={0.75}
-              onPress={() => handleOpen(item)}
-            >
-              <View style={styles.avatarWrap}>
-                <Avatar
-                  imageUrl={item.actor?.avatar_url}
-                  initials={actorName[0]?.toUpperCase() || '?'}
-                  size={44}
-                />
-                <View style={styles.typeIcon}>
-                  <Icon size={11} color={colors.onPrimary} />
-                </View>
-              </View>
-              <View style={styles.rowText}>
-                <Text style={styles.rowMessage}>{meta.text(actorName)}</Text>
-                <Text style={styles.rowTime}>{timeAgoMk(item.created_at)}</Text>
-              </View>
-            </TouchableOpacity>
-          );
-        }}
+        renderItem={renderItem}
       />
     </ScreenContainer>
   );
@@ -144,12 +155,15 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
-    paddingHorizontal: 10,
-    marginHorizontal: -10,
-    borderRadius: 16,
+    paddingHorizontal: SPACING.md,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.lg,
+    marginBottom: SPACING.sm,
   },
   rowUnread: {
-    backgroundColor: 'rgba(56,189,248,0.07)',
+    backgroundColor: c.primaryTint,
   },
   avatarWrap: {
     position: 'relative',
@@ -183,26 +197,5 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xs,
     color: c.textMuted,
     marginTop: 2,
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 30,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginTop: 12,
-  },
-  emptySubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
-    textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 20,
   },
 });

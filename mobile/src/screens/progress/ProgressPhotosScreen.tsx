@@ -1,8 +1,8 @@
 /**
- * ProgressPhotosScreen — full photo history: monthly grid, type filters,
+ * ProgressPhotosScreen · full photo history: monthly grid, type filters,
  * side-by-side compare with share, add (own view only), long-press delete.
  *
- * Route param `userId` lets a trainer view a client's photos (read-only —
+ * Route param `userId` lets a trainer view a client's photos (read-only -
  * add/delete are hidden, and the weight-at-date caption in compare view is
  * only shown for the signed-in user's own photos since `useProgress` only
  * ever returns the caller's own entries).
@@ -22,24 +22,23 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { ArrowLeft, ImagePlus, Share2, X } from 'lucide-react-native';
+import { ArrowLeft, ImagePlus, Images, Share2, X } from 'lucide-react-native';
 import { parseISO } from 'date-fns';
 import { ScreenContainer, ScreenErrorBoundary, ChipTabs } from '../../components/ui';
+import { EmptyState, Skeleton } from '../../components/common';
 import { GlassSheet } from '../../components/ui/Glass';
-import { ShareSheet } from '../../components/social/ShareSheet';
 import { ShareCard } from '../../types/cards';
 import { useProgressPhotos } from '../../hooks/useProgressPhotos';
 import { useProgress } from '../../hooks/useProgress';
-import { useSubscriptionContext } from '../../contexts/SubscriptionContext';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { RootStackParamList } from '../../navigation/types';
 import { ProgressPhoto, PhotoType, ProgressEntry } from '../../types/database';
 import { FONTS, SPACING, BORDER_RADIUS, PHOTO_TYPE_LABELS_MK } from '../../utils/constants';
-import { formatDateMK } from '../../utils/formatters';
+import { formatDateMK, formatKgMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
-// Intl's mk locale isn't reliably available on-device — build month names by hand.
+// Intl's mk locale isn't reliably available on-device · build month names by hand.
 const MK_MONTHS = [
   'Јануари', 'Февруари', 'Март', 'Април', 'Мај', 'Јуни',
   'Јули', 'Август', 'Септември', 'Октомври', 'Ноември', 'Декември',
@@ -64,22 +63,21 @@ const CELL_HEIGHT = CELL_WIDTH * (4 / 3); // matches the 3:4 picker aspect ratio
 
 const WEIGHT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
-const formatWeightMK = (kg: number): string => `${kg.toFixed(1).replace('.', ',')} кг`;
-
-/** Nearest progress_entries weight within ±14 days of `dateStr`, or null. */
-const nearestWeightKg = (dateStr: string, entries: ProgressEntry[]): number | null => {
-  const target = parseISO(dateStr).getTime();
-  let bestWeight: number | null = null;
-  let bestDiff = Infinity;
-  for (const entry of entries) {
-    const diff = Math.abs(parseISO(entry.date).getTime() - target);
-    if (diff <= WEIGHT_WINDOW_MS && diff < bestDiff) {
+/** Closest logged weight within ±14 days of the photo, else null. */
+const nearestWeightKg = (takenAt: string, entries: ProgressEntry[]): number | null => {
+  const t = parseISO(takenAt).getTime();
+  let best: number | null = null;
+  let bestDiff = WEIGHT_WINDOW_MS;
+  for (const e of entries) {
+    const diff = Math.abs(parseISO(e.date).getTime() - t);
+    if (diff <= bestDiff) {
       bestDiff = diff;
-      bestWeight = entry.weight_kg;
+      best = e.weight_kg;
     }
   }
-  return bestWeight;
+  return best;
 };
+
 
 interface MonthGroup {
   key: string;
@@ -110,7 +108,6 @@ const ProgressPhotosContent: React.FC = () => {
   const route = useRoute<RouteProp<RootStackParamList, 'ProgressPhotos'>>();
   const userId = route.params?.userId;
   const { user } = useAuthContext();
-  const { isPremium } = useSubscriptionContext();
   const canEdit = !userId || userId === user?.id;
 
   const { photos, loading, error, uploading, addPhoto, deletePhoto, signedUrl, refetch } =
@@ -124,9 +121,7 @@ const ProgressPhotosContent: React.FC = () => {
   const [typePickerVisible, setTypePickerVisible] = useState(false);
   const [addingPhoto, setAddingPhoto] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [shareCard, setShareCard] = useState<ShareCard | null>(null);
-  const [shareVisible, setShareVisible] = useState(false);
-  // Resolved on-demand rather than trusting the stored `photo_url` column —
+  // Resolved on-demand rather than trusting the stored `photo_url` column -
   // the bucket is private, so any row written before the signed-URL fix
   // (or one whose 1-year signature has since expired) would otherwise
   // render as a broken image.
@@ -215,7 +210,7 @@ const ProgressPhotosContent: React.FC = () => {
               return;
             }
             // deleting a photo that's part of the current compare selection
-            // invalidates it — drop back to browsing.
+            // invalidates it · drop back to browsing.
             if (selected.some(p => p.id === photo.id)) {
               resetSelection();
             }
@@ -226,15 +221,6 @@ const ProgressPhotosContent: React.FC = () => {
   };
 
   const handleOpenAddPhoto = () => {
-    if (!isPremium) {
-      // progress_photos INSERT is gated by a premium-only RLS policy — same
-      // friendly prompt as ProgressScreen instead of a raw Postgres error.
-      Alert.alert('Премиум функција', 'Фотографиите за напредок се достапни со Premium.', [
-        { text: 'Откажи', style: 'cancel' },
-        { text: 'Види понуда', onPress: () => navigation.navigate('Upgrade') },
-      ]);
-      return;
-    }
     setTypePickerVisible(true);
   };
 
@@ -274,8 +260,7 @@ const ProgressPhotosContent: React.FC = () => {
       after_url: afterUrl,
       after_date: after.taken_at,
     };
-    setShareCard(card);
-    setShareVisible(true);
+    navigation.navigate('ShareCard', { card });
   };
 
   const renderCompare = () => {
@@ -283,7 +268,7 @@ const ProgressPhotosContent: React.FC = () => {
     const [a, b] = selected;
     const before = parseISO(a.taken_at) <= parseISO(b.taken_at) ? a : b;
     const after = before === a ? b : a;
-    // only caption with weight for the signed-in user's own photos —
+    // only caption with weight for the signed-in user's own photos -
     // useProgress() has no userId param, so entries would be wrong when
     // a trainer is viewing a client.
     const beforeWeight = canEdit ? nearestWeightKg(before.taken_at, entries) : null;
@@ -295,12 +280,12 @@ const ProgressPhotosContent: React.FC = () => {
           <View style={styles.compareCol}>
             <Image source={{ uri: imageUriFor(before) }} style={styles.compareImage} contentFit="cover" />
             <Text style={styles.compareDate}>{formatDateMK(before.taken_at)}</Text>
-            {beforeWeight !== null && <Text style={styles.compareWeight}>{formatWeightMK(beforeWeight)}</Text>}
+            {beforeWeight !== null && <Text style={styles.compareWeight}>{formatKgMK(beforeWeight)}</Text>}
           </View>
           <View style={styles.compareCol}>
             <Image source={{ uri: imageUriFor(after) }} style={styles.compareImage} contentFit="cover" />
             <Text style={styles.compareDate}>{formatDateMK(after.taken_at)}</Text>
-            {afterWeight !== null && <Text style={styles.compareWeight}>{formatWeightMK(afterWeight)}</Text>}
+            {afterWeight !== null && <Text style={styles.compareWeight}>{formatKgMK(afterWeight)}</Text>}
           </View>
         </View>
 
@@ -355,8 +340,14 @@ const ProgressPhotosContent: React.FC = () => {
       </View>
 
       {loading ? (
-        <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={colors.primary} />
+        // Skeleton month grid that mirrors the real photo layout.
+        <View style={styles.scrollContent}>
+          <Skeleton width={140} height={16} style={{ marginTop: SPACING.sm, marginBottom: 10 }} />
+          <View style={styles.grid}>
+            {Array.from({ length: 9 }, (_, i) => (
+              <Skeleton key={i} width={CELL_WIDTH} height={CELL_HEIGHT} radius={BORDER_RADIUS.md} />
+            ))}
+          </View>
         </View>
       ) : error ? (
         <View style={styles.centerState}>
@@ -389,11 +380,16 @@ const ProgressPhotosContent: React.FC = () => {
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {monthGroups.length === 0 ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyText}>
-                  {canEdit ? 'Сè уште немате фотографии на напредок.' : 'Нема достапни фотографии.'}
-                </Text>
-              </View>
+              <EmptyState
+                iconElement={<Images size={30} color={colors.textMuted} />}
+                title="Нема фотографии"
+                description={
+                  canEdit
+                    ? 'Додадете прва фотографија за да го следите напредокот визуелно.'
+                    : 'Нема достапни фотографии.'
+                }
+                style={{ marginTop: SPACING.xl }}
+              />
             ) : (
               monthGroups.map(group => (
                 <View key={group.key} style={styles.monthSection}>
@@ -478,8 +474,6 @@ const ProgressPhotosContent: React.FC = () => {
           </GlassSheet>
         </View>
       </Modal>
-
-      <ShareSheet visible={shareVisible} card={shareCard} onClose={() => setShareVisible(false)} />
     </ScreenContainer>
   );
 };
@@ -514,9 +508,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BORDER_RADIUS.full,
-    backgroundColor: 'rgba(56,189,248,0.14)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.32)',
+    borderColor: c.primaryTintBorder,
   },
   compareToggleText: {
     fontFamily: FONTS.bodySemiBold,
@@ -618,7 +612,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     right: 6,
   },
   tileLabel: {
-    fontSize: 9.5,
+    fontSize: 11,
     fontFamily: FONTS.bodyBold,
     color: c.text,
     textTransform: 'uppercase',

@@ -1,5 +1,5 @@
 /**
- * StackHeader — the glass header for detail/stack screens (back arrow +
+ * StackHeader · the glass header for detail/stack screens (back arrow +
  * title + optional right slot). Rendered as a fixed frosted bar by
  * ScreenContainer (stackTitle prop), so content scrolls under it exactly
  * like the tab AppHeader.

@@ -13,8 +13,8 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { ChevronRight, CheckCircle } from 'lucide-react-native';
 import { format } from 'date-fns';
 import { mk } from 'date-fns/locale';
-import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
-import { Avatar, EmptyState } from '../../components/common';
+import { ScreenContainer, ScreenErrorBoundary, SkeletonRows } from '../../components/ui';
+import { Avatar, EmptyState, Skeleton } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { FONTS, SPACING } from '../../utils/constants';
 import { localDateString } from '../../utils/formatters';
@@ -163,7 +163,8 @@ const TrainerDashboardContent: React.FC = () => {
     fetchData(true);
   };
 
-  const attentionClients: AttentionClient[] = clients
+  // Derived once per data change, not on every render (P36).
+  const attentionClients: AttentionClient[] = React.useMemo(() => clients
     .map(client => {
       const lastWorkout = latestByClient[client.id] || null;
       const daysAgo = lastWorkout
@@ -175,7 +176,7 @@ const TrainerDashboardContent: React.FC = () => {
       return { client, lastWorkout, daysAgo };
     })
     .filter(entry => entry.daysAgo === null || entry.daysAgo >= ATTENTION_DAYS_THRESHOLD)
-    .sort((a, b) => (b.daysAgo ?? Infinity) - (a.daysAgo ?? Infinity));
+    .sort((a, b) => (b.daysAgo ?? Infinity) - (a.daysAgo ?? Infinity)), [clients, latestByClient]);
 
   const visibleAttentionClients = attentionClients.slice(0, ATTENTION_LIST_CAP);
 
@@ -194,8 +195,25 @@ const TrainerDashboardContent: React.FC = () => {
   const dateSubtitle = format(new Date(), 'EEEE, d MMMM', { locale: mk });
   const compliancePct = clients.length > 0 ? Math.round((trainedThisWeekCount / clients.length) * 100) : 0;
 
+  // Initial load mirrors the dashboard layout with skeleton blocks.
+  if (loading && !error) {
+    return (
+      <ScreenContainer withHeader>
+        <Skeleton width={150} height={30} />
+        <Skeleton width={200} height={13} style={{ marginTop: SPACING.xs, marginBottom: 20 }} />
+        <View style={styles.statRow}>
+          <Skeleton height={96} radius={24} style={{ flex: 1, marginRight: 12 }} />
+          <Skeleton height={96} radius={24} style={{ flex: 1, marginRight: 12 }} />
+        </View>
+        <Skeleton height={110} radius={24} style={{ marginBottom: SPACING.lg }} />
+        <Skeleton width={170} height={18} style={{ marginBottom: 12 }} />
+        <SkeletonRows count={4} />
+      </ScreenContainer>
+    );
+  }
+
   return (
-    <ScreenContainer loading={loading} error={error} onRetry={() => fetchData()} scrollable={false} withHeader>
+    <ScreenContainer error={error} onRetry={() => fetchData()} scrollable={false} withHeader>
       {({ headerInset, onScroll, scrollEventThrottle }) => (
       <ScrollView
         style={styles.scroll}
@@ -235,7 +253,7 @@ const TrainerDashboardContent: React.FC = () => {
 
         {visibleAttentionClients.length === 0 ? (
           <EmptyState
-            iconElement={<CheckCircle size={48} color={colors.textMuted} />}
+            iconElement={<CheckCircle size={48} color={colors.success} />}
             title="Сите клиенти се активни"
           />
         ) : (
@@ -296,7 +314,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   header: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     letterSpacing: -0.5,
     color: c.text,
   },
@@ -356,13 +374,13 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   progressTrack: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: c.surfaceHigh,
+    backgroundColor: c.successTint,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     borderRadius: 3,
-    backgroundColor: c.primary,
+    backgroundColor: c.success,
   },
   sectionHeaderRow: {
     marginBottom: 12,

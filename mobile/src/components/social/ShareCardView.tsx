@@ -1,21 +1,22 @@
 /**
- * ShareCardView — renders any ShareCard variant as a glass frame.
+ * ShareCardView · renders any ShareCard variant as a glass frame.
  * Used both inline (feed posts / chat bubbles) and as the preview inside
- * ShareSheet.
+ * ShareCardScreen.
  */
 
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { Trophy, Dumbbell, Scale, Ruler, Award, TrendingUp } from 'lucide-react-native';
+import { Trophy, Dumbbell, Scale, Ruler, Award, TrendingUp, ClipboardCheck } from 'lucide-react-native';
 import { ShareCard } from '../../types/cards';
 import { ACHIEVEMENTS } from '../../utils/gamification';
 import { FONTS } from '../../utils/constants';
+import { formatDateMK, formatKgMK, formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
-const kg = (n: number) => `${n.toLocaleString('mk-MK')} кг`;
-const dateMk = (iso: string) => new Date(iso).toLocaleDateString('mk-MK');
+const kg = formatKgMK;
+const dateMk = (iso: string) => formatDateMK(iso);
 
 export const ShareCardView: React.FC<{ card: ShareCard }> = ({ card }) => {
   const { colors } = useTheme();
@@ -36,7 +37,8 @@ export const ShareCardView: React.FC<{ card: ShareCard }> = ({ card }) => {
         <Frame icon={<Dumbbell size={18} color={colors.primary} />} title="Завршен тренинг">
           <Text style={styles.big}>{card.workout_name}</Text>
           <Text style={styles.meta}>
-            {card.duration_min} мин · {card.exercises} вежби · {kg(card.total_kg)} вкупно
+            {card.duration_min} мин · {card.exercises} вежби
+            {card.sets_completed != null ? ` · ${card.sets_completed} сетови` : ''}
           </Text>
           {card.prs.map((p) => (
             <Text key={p.exercise_name} style={styles.prLine}>
@@ -45,13 +47,27 @@ export const ShareCardView: React.FC<{ card: ShareCard }> = ({ card }) => {
           ))}
         </Frame>
       );
+    case 'coach_report': {
+      const total = card.exercises.length;
+      const achieved = card.exercises.filter(
+        (e) => (e.weight_delta_kg == null || e.weight_delta_kg >= 0) && (e.reps_delta == null || e.reps_delta >= 0)
+      ).length;
+      return (
+        <Frame icon={<ClipboardCheck size={18} color={colors.primary} />} title="Извештај за тренинг">
+          <Text style={styles.big}>{card.workout_name}</Text>
+          <Text style={styles.meta}>
+            {card.duration_min} мин · {total} вежби · {achieved}/{total} на цел или над неа
+          </Text>
+        </Frame>
+      );
+    }
     case 'weight':
       return (
         <Frame icon={<Scale size={18} color={colors.primary} />} title="Тежина">
           <Text style={styles.value}>{kg(card.weight_kg)}</Text>
           {card.delta_kg != null && (
             <Text style={styles.meta}>
-              {card.delta_kg > 0 ? '+' : ''}{card.delta_kg.toLocaleString('mk-MK')} кг {card.period_label}
+              {card.delta_kg > 0 ? '+' : ''}{formatNumberMK(card.delta_kg)} кг {card.period_label}
             </Text>
           )}
         </Frame>
@@ -60,10 +76,10 @@ export const ShareCardView: React.FC<{ card: ShareCard }> = ({ card }) => {
       return (
         <Frame icon={<Ruler size={18} color={colors.primary} />} title="Мерење">
           <Text style={styles.big}>{card.label}</Text>
-          <Text style={styles.value}>{card.value_cm.toLocaleString('mk-MK')} см</Text>
+          <Text style={styles.value}>{formatNumberMK(card.value_cm)} см</Text>
           {card.delta_cm != null && (
             <Text style={styles.meta}>
-              {card.delta_cm > 0 ? '+' : ''}{card.delta_cm.toLocaleString('mk-MK')} см од почеток
+              {card.delta_cm > 0 ? '+' : ''}{formatNumberMK(card.delta_cm)} см од почеток
             </Text>
           )}
         </Frame>
@@ -129,7 +145,7 @@ const Fallback = () => {
 };
 
 const makeStyles = (c: AppColors) => StyleSheet.create({
-  frame: { borderRadius: 16, padding: 14, marginTop: 8, backgroundColor: 'rgba(56,189,248,0.08)', borderWidth: 1, borderColor: 'rgba(56,189,248,0.25)', gap: 4 },
+  frame: { borderRadius: 16, padding: 14, marginTop: 8, backgroundColor: c.primaryTint, borderWidth: 1, borderColor: c.primaryTintStrong, gap: 4 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
   title: { fontFamily: FONTS.bodyMedium, fontSize: 12, color: c.primaryLight, textTransform: 'uppercase', letterSpacing: 0.5 },
   big: { fontFamily: FONTS.bodySemiBold, fontSize: 16, color: c.text },

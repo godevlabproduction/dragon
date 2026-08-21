@@ -10,3 +10,4 @@ export { default as DmChatScreen } from './DmChatScreen';
 export { default as MiniProfileScreen } from './MiniProfileScreen';
 export { default as NotificationsScreen } from './NotificationsScreen';
 export { default as MessagesScreen } from './MessagesScreen';
+export { default as ShareCardScreen } from './ShareCardScreen';

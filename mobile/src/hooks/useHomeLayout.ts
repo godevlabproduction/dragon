@@ -1,5 +1,5 @@
 /**
- * useHomeLayout — resolves the user's Home dashboard layout (order + which
+ * useHomeLayout · resolves the user's Home dashboard layout (order + which
  * cards are visible) from their profile, and saves changes back to it.
  */
 

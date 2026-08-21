@@ -1,5 +1,5 @@
 /**
- * MeasurementsCard ('measurements') — the latest few body measurements (cm)
+ * MeasurementsCard ('measurements') · the latest few body measurements (cm)
  * with a delta versus the previous entry. Taps through to Progress.
  * Empty state when no measurements exist.
  */
@@ -9,15 +9,20 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ruler } from 'lucide-react-native';
 import { useMeasurements, MEASUREMENT_FIELDS } from '../../../hooks/useMeasurements';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
+import { formatNumberMK } from '../../../utils/formatters';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const MeasurementsCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { entries, latest } = useMeasurements();
+  const { entries, latest, refetch } = useMeasurements();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // Measurements logged on Progress must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const previous = entries.length >= 2 ? entries[entries.length - 2] : null;
 
@@ -56,7 +61,7 @@ export const MeasurementsCard: React.FC = () => {
                 </Text>
                 <View style={styles.valueGroup}>
                   <Text style={styles.value} numberOfLines={1}>
-                    {row.current.toLocaleString('mk-MK', { maximumFractionDigits: 1 })} см
+                    {formatNumberMK(row.current, 1)} см
                   </Text>
                   {showDelta ? (
                     <Text
@@ -66,7 +71,7 @@ export const MeasurementsCard: React.FC = () => {
                       ]}
                     >
                       {row.delta! > 0 ? '+' : '−'}
-                      {Math.abs(row.delta!).toLocaleString('mk-MK', { maximumFractionDigits: 1 })}
+                      {formatNumberMK(Math.abs(row.delta!), 1)}
                     </Text>
                   ) : null}
                 </View>

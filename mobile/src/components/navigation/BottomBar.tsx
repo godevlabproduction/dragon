@@ -1,5 +1,5 @@
 /**
- * BottomBar — floating glass dock.
+ * BottomBar · floating glass dock.
  *
  * Absolutely positioned so screen content scrolls underneath it; every
  * scrollable tab screen must reserve DOCK_CLEARANCE of bottom padding
@@ -7,7 +7,8 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import Reanimated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import {
@@ -72,43 +73,40 @@ const BottomBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
   const INACTIVE_COLOR = colors.textMuted;
   const insets = useSafeAreaInsets();
   const [rowWidth, setRowWidth] = useState(0);
-  const lensX = useRef(new Animated.Value(0)).current;
+  const lensX = useSharedValue(0);
   const initialized = useRef(false);
-  // the row has horizontal padding — items live inside it, so the lens must too
+  // the row has horizontal padding · items live inside it, so the lens must too
   const ROW_PADDING = 4;
   const itemWidth = rowWidth > 0 ? (rowWidth - ROW_PADDING * 2) / state.routes.length : 0;
 
-  // Liquid lens: the active capsule glides between tabs
+  // Liquid lens: the active capsule glides between tabs. The spring now runs
+  // as a Reanimated worklet on the UI thread (P31) · no JS-bridge frames.
   useEffect(() => {
     if (!rowWidth) return;
     const target = state.index * itemWidth;
     if (!initialized.current) {
-      lensX.setValue(target);
+      lensX.value = target;
       initialized.current = true;
       return;
     }
-    Animated.spring(lensX, {
-      toValue: target,
-      useNativeDriver: true,
-      friction: 10,
-      tension: 110,
-    }).start();
+    lensX.value = withSpring(target, { damping: 28, stiffness: 260, overshootClamping: true });
   }, [state.index, rowWidth, itemWidth, lensX]);
+
+  const lensStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: lensX.value }],
+  }));
 
   return (
     <View style={[styles.dockWrapper, { bottom: Math.max(insets.bottom, 12) + 4 }]} pointerEvents="box-none">
       <GlassSurface style={styles.dock} intensity={90}>
         <View style={styles.row} onLayout={e => setRowWidth(e.nativeEvent.layout.width)}>
           {rowWidth > 0 && (
-            <Animated.View
+            <Reanimated.View
               pointerEvents="none"
               style={[
                 styles.lens,
-                {
-                  left: ROW_PADDING + 3,
-                  width: itemWidth - 6,
-                  transform: [{ translateX: lensX }],
-                },
+                { left: ROW_PADDING + 3, width: itemWidth - 6 },
+                lensStyle,
               ]}
             />
           )}
@@ -164,7 +162,7 @@ const BottomBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
 
 export default BottomBar;
 
-const makeStyles = (_c: AppColors) => StyleSheet.create({
+const makeStyles = (c: AppColors) => StyleSheet.create({
   dockWrapper: {
     position: 'absolute',
     left: 10,
@@ -201,9 +199,9 @@ const makeStyles = (_c: AppColors) => StyleSheet.create({
     top: 8,
     bottom: 8,
     borderRadius: 18,
-    backgroundColor: 'rgba(56,189,248,0.16)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.22)',
+    borderColor: c.primaryTintStrong,
   },
   label: {
     marginTop: 3,

@@ -2,7 +2,7 @@
  * WelcomeScreen
  *
  * One full-bleed statement: the trainer, the name, two actions.
- * No feature list — the app sells the coach, not bullet points.
+ * No feature list · the app sells the coach, not bullet points.
  */
 
 import React from 'react';
@@ -40,7 +40,7 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         <View style={styles.footer}>
           <Text style={styles.headline}>Тренирај со{'\n'}Драган Јованов</Text>
           <Text style={styles.subtitle}>
-            Личен план, исхрана и напредок — на едно место, со твојот тренер.
+            Личен план, исхрана и напредок · на едно место, со твојот тренер.
           </Text>
 
           <View style={styles.buttonGroup}>

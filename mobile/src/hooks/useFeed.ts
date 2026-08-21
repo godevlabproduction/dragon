@@ -1,32 +1,67 @@
 /**
  * Feed, groups, posts, likes, comments.
  *
- * useFeed(groupId?)   — groupId set: that group's posts; omitted: everything
+ * useFeed(groupId?)   · groupId set: that group's posts; omitted: everything
  *                       visible to me (coach posts + my groups) merged.
- * useGroups()         — my groups (all groups for the trainer) + management.
- * usePostComments(id) — comments for one post.
+ * useGroups()         · my groups (all groups for the trainer) + management.
+ * usePostComments(id) · comments for one post.
  */
 
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../services/supabase';
+import * as FileSystem from 'expo-file-system/legacy';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { Group, Post, PostComment, PublicProfile } from '../types/social';
 
 const FEED_IMAGES_BUCKET = 'feed-images';
 
+/**
+ * Streams the file straight from disk to the Storage REST endpoint. React
+ * Native's fetch can't send a Blob/file body (fails instantly with "Network
+ * request failed"), so this uses FileSystem.createUploadTask instead ·
+ * same pattern as chatMedia.ts.
+ */
 export const uploadFeedImage = async (
   userId: string,
   uri: string,
-  mimeType?: string
+  mimeType?: string,
+  onProgress?: (pct: number) => void
 ): Promise<string> => {
-  const ext = mimeType?.includes('png') ? 'png' : 'jpg';
+  const mime = mimeType || 'image/jpeg';
+  const ext = mime.includes('png') ? 'png' : 'jpg';
   const path = `${userId}/${Date.now()}.${ext}`;
-  const response = await fetch(uri);
-  const blob = await response.blob();
-  const { error } = await supabase.storage
-    .from(FEED_IMAGES_BUCKET)
-    .upload(path, blob, { contentType: mimeType || 'image/jpeg' });
-  if (error) throw error;
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error('Не сте најавени.');
+
+  const endpoint = `${SUPABASE_URL}/storage/v1/object/${FEED_IMAGES_BUCKET}/${path}`;
+  onProgress?.(0);
+  const task = FileSystem.createUploadTask(
+    endpoint,
+    uri,
+    {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: SUPABASE_ANON_KEY,
+        'Content-Type': mime,
+        'x-upsert': 'false',
+      },
+    },
+    p => {
+      if (p.totalBytesExpectedToSend > 0) {
+        onProgress?.(Math.round((p.totalBytesSent / p.totalBytesExpectedToSend) * 100));
+      }
+    }
+  );
+  const up = await task.uploadAsync();
+  if (!up || up.status < 200 || up.status >= 300) {
+    throw new Error(`Прикачувањето не успеа (${up?.status ?? 0}).`);
+  }
+  onProgress?.(100);
+
   const { data } = supabase.storage.from(FEED_IMAGES_BUCKET).getPublicUrl(path);
   return data.publicUrl;
 };
@@ -75,7 +110,7 @@ const enrichPosts = async (rows: any[], userId: string): Promise<Post[]> => {
 };
 
 export const useFeed = (groupId?: string) => {
-  const { user } = useAuthContext();
+  const { user, profile } = useAuthContext();
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +119,13 @@ export const useFeed = (groupId?: string) => {
     if (!user) return;
     try {
       setError(null);
-      // RLS already limits rows to coach posts + groups I'm in
+      // RLS already limits rows to coach posts + groups I'm in.
+      // Approval gate: everyone sees approved posts; my own pending posts
+      // stay visible to me (marked "Чека одобрување" on the card).
       let query = supabase
         .from('posts')
         .select('*')
+        .or(`status.eq.approved,author_id.eq.${user.id}`)
         .order('created_at', { ascending: false })
         .limit(50);
       if (groupId) query = query.eq('group_id', groupId);
@@ -113,22 +151,26 @@ export const useFeed = (groupId?: string) => {
     imageUri?: string;
     imageMimeType?: string;
     groupId?: string | null;
+    onImageProgress?: (pct: number) => void;
   }) => {
     if (!user) return { success: false, error: 'Не сте најавени.' };
     try {
       let imageUrl: string | undefined;
       if (opts.imageUri) {
-        imageUrl = await uploadFeedImage(user.id, opts.imageUri, opts.imageMimeType);
+        imageUrl = await uploadFeedImage(user.id, opts.imageUri, opts.imageMimeType, opts.onImageProgress);
       }
+      // Client posts wait for the trainer's approval; trainer posts go live.
+      const pending = !profile?.is_trainer;
       const { error: insertError } = await supabase.from('posts').insert({
         author_id: user.id,
         group_id: opts.groupId ?? null,
         content: opts.content.trim(),
         image_url: imageUrl ?? null,
+        status: pending ? 'pending' : 'approved',
       });
       if (insertError) throw insertError;
       await fetchPosts();
-      return { success: true };
+      return { success: true, pending };
     } catch (err: any) {
       console.error('❌ Error creating post:', err);
       return { success: false, error: err.message };
@@ -183,6 +225,70 @@ export const useFeed = (groupId?: string) => {
   };
 
   return { posts, loading, error, refetch: fetchPosts, createPost, toggleLike, deletePost };
+};
+
+/**
+ * Trainer moderation queue: client posts with status 'pending', with
+ * approve (status -> 'approved') and delete actions. Empty for non-trainers.
+ */
+export const usePendingPosts = () => {
+  const { user, profile } = useAuthContext();
+  const isTrainer = Boolean(profile?.is_trainer);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchPending = useCallback(async () => {
+    if (!user || !isTrainer) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from('posts')
+        .select('*')
+        .eq('status', 'pending')
+        .neq('author_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      setPosts(await enrichPosts(data || [], user.id));
+    } catch (err) {
+      console.error('❌ Error fetching pending posts:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id, isTrainer]);
+
+  useEffect(() => {
+    fetchPending();
+  }, [fetchPending]);
+
+  const approvePost = async (postId: string) => {
+    const { data, error } = await supabase
+      .from('posts')
+      .update({ status: 'approved' })
+      .eq('id', postId)
+      .select('id');
+    // `.select()` exposes silent RLS misses · 0 rows means nothing changed.
+    if (error || !data?.length) {
+      console.error('❌ Error approving post:', error);
+      return { success: false, error: error?.message ?? 'update blocked' };
+    }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    return { success: true };
+  };
+
+  const rejectPost = async (postId: string) => {
+    const { error } = await supabase.from('posts').delete().eq('id', postId);
+    if (error) {
+      console.error('❌ Error rejecting post:', error);
+      return { success: false, error: error.message };
+    }
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    return { success: true };
+  };
+
+  return { posts, loading, refetch: fetchPending, approvePost, rejectPost };
 };
 
 export const useGroups = () => {

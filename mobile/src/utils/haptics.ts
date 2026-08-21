@@ -1,5 +1,5 @@
 /**
- * Haptics helpers — no-ops on web, never throw.
+ * Haptics helpers · no-ops on web, never throw.
  */
 
 import { Platform } from 'react-native';

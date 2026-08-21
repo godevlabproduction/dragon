@@ -2,28 +2,17 @@
  * ProgramBuilderScreen
  *
  * Trainer-only, embeddable content for the Library tab: lists all programs
- * and creates new ones via a bottom-sheet modal. Tapping a program opens
- * ProgramDetail (root-stack screen) where its workouts are managed.
+ * and creates new ones via the ProgramForm full-screen route. Tapping a
+ * program opens ProgramDetail (root-stack screen) where its workouts are
+ * managed.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Switch,
-  Alert,
-} from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { ClipboardList } from 'lucide-react-native';
-import { Button, Input, LoadingSpinner, EmptyState, ErrorMessage } from '../../components/common';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { ClipboardList, Trash2 } from 'lucide-react-native';
+import { LoadingSpinner, EmptyState, ErrorMessage, IconButton } from '../../components/common';
 import { supabase } from '../../services/supabase';
-import { useAuthContext } from '../../contexts/AuthContext';
 import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
@@ -39,25 +28,14 @@ const difficultyLabel = (value: DifficultyLevel): string =>
   DIFFICULTY_OPTIONS.find(option => option.value === value)?.label ?? value;
 
 const ProgramBuilderScreen: React.FC = () => {
-  const navigation = useNavigation();
-  const { user } = useAuthContext();
+  const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   const [programs, setPrograms] = useState<Program[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Create-program modal state
-  const [modalVisible, setModalVisible] = useState(false);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [weeks, setWeeks] = useState('8');
-  const [daysPerWeek, setDaysPerWeek] = useState('3');
-  const [difficulty, setDifficulty] = useState<DifficultyLevel>('intermediate');
-  const [isStarter, setIsStarter] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchPrograms = useCallback(async () => {
     try {
@@ -83,77 +61,48 @@ const ProgramBuilderScreen: React.FC = () => {
     fetchPrograms();
   }, [fetchPrograms]);
 
-  const resetForm = () => {
-    setName('');
-    setDescription('');
-    setWeeks('8');
-    setDaysPerWeek('3');
-    setDifficulty('intermediate');
-    setIsStarter(false);
-    setFormError(null);
-  };
+  // ProgramForm creates programs directly via Supabase · refetch whenever
+  // this screen regains focus so a newly created program shows up here.
+  useFocusEffect(
+    useCallback(() => {
+      fetchPrograms();
+    }, [fetchPrograms])
+  );
 
-  const handleOpenModal = () => {
-    resetForm();
-    setModalVisible(true);
-  };
-
-  const handleCloseModal = () => {
-    setModalVisible(false);
-    resetForm();
-  };
-
-  const handleCreateProgram = async () => {
-    if (!user) return;
-
-    const trimmedName = name.trim();
-    const weeksNumber = Number(weeks);
-    const daysNumber = Number(daysPerWeek);
-
-    if (!trimmedName) {
-      setFormError('Внесете име на програмата.');
-      return;
-    }
-    if (!weeks.trim() || !Number.isInteger(weeksNumber) || weeksNumber < 1) {
-      setFormError('Внесете важечки број на недели.');
-      return;
-    }
-    if (!daysPerWeek.trim() || !Number.isInteger(daysNumber) || daysNumber < 1 || daysNumber > 7) {
-      setFormError('Дена во недела мора да биде број од 1 до 7.');
-      return;
-    }
-
-    setFormError(null);
-    setSaving(true);
-
+  const performDelete = async (program: Program) => {
+    setDeletingId(program.id);
     try {
-      const { data: newProgram, error: insertError } = await supabase
-        .from('programs')
-        .insert({
-          name: trimmedName,
-          description: description.trim() || null,
-          duration_weeks: weeksNumber,
-          days_per_week: daysNumber,
-          difficulty,
-          is_starter: isStarter,
-          created_by: user.id,
-        })
-        .select()
-        .single();
-
-      if (insertError) throw insertError;
-
-      setModalVisible(false);
-      resetForm();
-      await fetchPrograms();
-      navigateToDetail(newProgram.id, newProgram.name);
+      const { error: deleteError } = await supabase.from('programs').delete().eq('id', program.id);
+      if (deleteError) throw deleteError;
+      setPrograms(prev => prev.filter(p => p.id !== program.id));
     } catch (err: any) {
-      console.error('❌ Error creating program:', err);
-      setFormError(err.message || 'Не успеа креирањето на програмата.');
-      Alert.alert('Грешка', err.message || 'Не успеа креирањето на програмата.');
+      console.error('❌ Error deleting program:', err);
+      Alert.alert('Грешка', err.message || 'Не успеа бришењето на програмата.');
     } finally {
-      setSaving(false);
+      setDeletingId(null);
     }
+  };
+
+  const handleDeleteProgram = async (program: Program) => {
+    // Warn louder if the program is currently assigned to a client via a
+    // weekly plan · deleting it detaches those weeks (weekly_plans.program_id
+    // → SET NULL) instead of blocking, so the coach should know first.
+    const { count } = await supabase
+      .from('weekly_plans')
+      .select('id', { count: 'exact', head: true })
+      .eq('program_id', program.id);
+
+    const assigned = (count || 0) > 0;
+    Alert.alert(
+      'Избриши програма?',
+      assigned
+        ? `„${program.name}" е моментално доделена на клиент(и). Бришењето ќе ја отстрани од нивниот распоред. Оваа акција не може да се врати.`
+        : `„${program.name}" трајно ќе се избрише. Оваа акција не може да се врати.`,
+      [
+        { text: 'Откажи', style: 'cancel' },
+        { text: 'Избриши', style: 'destructive', onPress: () => performDelete(program) },
+      ]
+    );
   };
 
   const navigateToDetail = (programId: string, programName: string) => {
@@ -171,7 +120,7 @@ const ProgramBuilderScreen: React.FC = () => {
         <Text style={styles.headerTitle}>Програми</Text>
         <TouchableOpacity
           style={styles.newButton}
-          onPress={handleOpenModal}
+          onPress={() => navigation.navigate('ProgramForm')}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel="Нова програма"
@@ -191,7 +140,7 @@ const ProgramBuilderScreen: React.FC = () => {
           description="Креирајте ја првата програма со „+ Нова“."
         />
       ) : (
-        <View style={styles.list}>
+        <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
           {programs.map(program => (
             <TouchableOpacity
               key={program.id}
@@ -205,11 +154,22 @@ const ProgramBuilderScreen: React.FC = () => {
                 <Text style={styles.programName} numberOfLines={1}>
                   {program.name}
                 </Text>
-                {program.is_starter && (
-                  <View style={styles.starterPill}>
-                    <Text style={styles.starterPillText}>Почетна</Text>
-                  </View>
-                )}
+                <View style={styles.programCardActions}>
+                  {program.is_starter && (
+                    <View style={styles.starterPill}>
+                      <Text style={styles.starterPillText}>Почетна</Text>
+                    </View>
+                  )}
+                  <IconButton
+                    label={`Избриши програма ${program.name}`}
+                    onPress={() => handleDeleteProgram(program)}
+                    disabled={deletingId === program.id}
+                    size={32}
+                    style={styles.deleteBtn}
+                  >
+                    <Trash2 size={16} color={colors.error} />
+                  </IconButton>
+                </View>
               </View>
               <Text style={styles.programMeta}>
                 {program.duration_weeks} недели • {program.days_per_week} дена/недела •{' '}
@@ -217,105 +177,8 @@ const ProgramBuilderScreen: React.FC = () => {
               </Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
       )}
-
-      <Modal
-        visible={modalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={handleCloseModal}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Нова програма</Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <Input
-                label="Име"
-                required
-                value={name}
-                onChangeText={setName}
-                placeholder="пр. Сила за почетници"
-              />
-              <Input
-                label="Опис"
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Краток опис на програмата..."
-                multiline
-                numberOfLines={3}
-              />
-              <View style={styles.numberRow}>
-                <Input
-                  label="Недели"
-                  value={weeks}
-                  onChangeText={setWeeks}
-                  keyboardType="numeric"
-                  containerStyle={styles.numberInput}
-                />
-                <Input
-                  label="Дена во недела"
-                  value={daysPerWeek}
-                  onChangeText={setDaysPerWeek}
-                  keyboardType="numeric"
-                  containerStyle={styles.numberInput}
-                />
-              </View>
-
-              <Text style={styles.fieldLabel}>Тежина</Text>
-              <View style={styles.chipRow}>
-                {DIFFICULTY_OPTIONS.map(option => {
-                  const selected = option.value === difficulty;
-                  return (
-                    <TouchableOpacity
-                      key={option.value}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                      onPress={() => setDifficulty(option.value)}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Тежина ${option.label}`}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                        {option.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <View style={styles.switchRow}>
-                <Text style={styles.switchLabel}>Почетна програма (за бесплатни)</Text>
-                <Switch
-                  value={isStarter}
-                  onValueChange={setIsStarter}
-                  trackColor={{ false: colors.surfaceHigh, true: colors.primary }}
-                  thumbColor={colors.text}
-                />
-              </View>
-
-              {formError && <ErrorMessage message={formError} />}
-
-              <Button
-                title="Креирај програма"
-                onPress={handleCreateProgram}
-                variant="primary"
-                fullWidth
-                loading={saving}
-              />
-              <Button
-                title="Откажи"
-                onPress={handleCloseModal}
-                variant="outline"
-                fullWidth
-                style={styles.cancelButton}
-              />
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
     </View>
   );
 };
@@ -323,6 +186,7 @@ const ProgramBuilderScreen: React.FC = () => {
 const makeStyles = (c: AppColors) => StyleSheet.create({
   container: {
     flex: 1,
+    paddingHorizontal: SPACING.md,
   },
   headerRow: {
     flexDirection: 'row',
@@ -348,6 +212,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   list: {
     gap: SPACING.sm,
+    paddingBottom: SPACING.xl,
   },
   programCard: {
     padding: SPACING.md,
@@ -368,11 +233,20 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.md,
     color: c.text,
   },
+  programCardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    flexShrink: 0,
+  },
+  deleteBtn: {
+    borderRadius: BORDER_RADIUS.full,
+  },
   starterPill: {
     paddingHorizontal: SPACING.sm,
     paddingVertical: 2,
     borderRadius: BORDER_RADIUS.full,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
     borderColor: c.primary,
   },
@@ -385,78 +259,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: FONTS.sizes.sm,
     color: c.textMuted,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  modalContent: {
-    backgroundColor: c.surfaceOpaque,
-    borderTopLeftRadius: BORDER_RADIUS.xxl,
-    borderTopRightRadius: BORDER_RADIUS.xxl,
-    padding: SPACING.lg,
-    maxHeight: '85%',
-  },
-  modalTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginBottom: SPACING.md,
-  },
-  numberRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  numberInput: {
-    flex: 1,
-  },
-  fieldLabel: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.textSecondary,
-    marginBottom: SPACING.sm,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  chip: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderRadius: BORDER_RADIUS.full,
-    backgroundColor: c.surfaceHigh,
-    borderWidth: 1,
-    borderColor: c.border,
-  },
-  chipSelected: {
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
-    borderColor: c.primary,
-  },
-  chipText: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.textSecondary,
-  },
-  chipTextSelected: {
-    color: c.primaryLight,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.md,
-  },
-  switchLabel: {
-    flex: 1,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.text,
-    marginRight: SPACING.sm,
-  },
-  cancelButton: {
-    marginTop: SPACING.sm,
   },
 });
 

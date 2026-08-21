@@ -5,7 +5,7 @@
  * difficulty/muscle badges, and numbered performance instructions.
  *
  * Note: the design's floating "Додади во денешен план" FAB is intentionally
- * omitted — plans are trainer-managed, there is nothing for a user-facing
+ * omitted · plans are trainer-managed, there is nothing for a user-facing
  * "add to plan" action to do here.
  */
 
@@ -13,25 +13,33 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, Heart, Play, TrendingUp, Dumbbell, Share2 } from 'lucide-react-native';
+import { ChevronLeft, Maximize2, TrendingUp, Dumbbell, Share2 } from 'lucide-react-native';
 
 // react-native-youtube-iframe pulls in a webview dependency that breaks web
-// bundles — load it only on native. Web falls back to the thumbnail hero.
-const YoutubeIframe =
-  Platform.OS === 'web' ? null : require('react-native-youtube-iframe').default;
+// bundles · load it only on native. Web falls back to the thumbnail hero.
+// try/catch so a missing/broken module degrades to the thumbnail instead of
+// crashing the release bundle at import time.
+let YoutubeIframe: any = null;
+if (Platform.OS !== 'web') {
+  try {
+    YoutubeIframe = require('react-native-youtube-iframe').default ?? null;
+  } catch {
+    YoutubeIframe = null;
+  }
+}
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { supabase } from '../../services/supabase';
+import { useAuthContext } from '../../contexts/AuthContext';
 import { useExercises } from '../../hooks/useExercises';
-import { useExerciseHistory } from '../../hooks/useExerciseHistory';
+import { useExerciseHistory, usePrs } from '../../hooks/useExerciseHistory';
 import { LoadingSpinner } from '../../components/common';
 import { TrendLineChart } from '../../components/ui';
-import { ShareSheet } from '../../components/social/ShareSheet';
+import { ImageViewerModal } from '../../components/chat/ImageViewerModal';
 import { FONTS, SPACING, YOUTUBE_REGEX } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import { formatDateMK } from '../../utils/formatters';
 import { extractYouTubeID } from '../../utils/validators';
-import { getFavoriteExerciseIds, toggleFavoriteExercise } from '../../utils/storage';
 import type { Exercise } from '../../types/database';
 import type { ShareCard } from '../../types/cards';
 import { RootStackParamList } from '../../navigation/types';
@@ -46,6 +54,12 @@ const DIFFICULTY_LABELS_MK: Record<Exercise['difficulty'], string> = {
 };
 
 const VIDEO_HEIGHT = 220;
+
+/** Plain set weight for compact lines like "60×8" · comma decimal, no unit. */
+const formatSetWeight = (kg: number): string => {
+  const rounded = Math.round(kg * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+};
 
 /**
  * Splits the exercise's Macedonian description into numbered steps.
@@ -73,20 +87,26 @@ const splitIntoSteps = (description: string | null): string[] => {
   return bySentence.length > 0 ? bySentence : [description.trim()];
 };
 
-/** Direct MP4 playback (Cloudflare R2-hosted exercise videos). */
+/**
+ * Direct MP4 playback (Cloudflare R2-hosted exercise videos).
+ * Behaves like a demo GIF: autoplays muted in a loop, letterboxed so the whole
+ * movement is visible without fullscreen.
+ */
 const R2VideoPlayer: React.FC<{ uri: string }> = ({ uri }) => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const player = useVideoPlayer(uri, p => {
     p.loop = true;
+    p.muted = true;
+    p.play();
   });
 
   return (
     <VideoView
       player={player}
       style={styles.videoWrapper}
-      contentFit="cover"
-      nativeControls
+      contentFit="contain"
+      nativeControls={false}
     />
   );
 };
@@ -98,35 +118,86 @@ const ExerciseDetailScreen: React.FC = () => {
   const route = useRoute<ExerciseDetailRouteProp>();
   const { exerciseId } = route.params;
   const { exercises, loading } = useExercises();
-  const [isFavorite, setIsFavorite] = useState(false);
+  const { user, profile } = useAuthContext();
   const { history, best, loading: historyLoading } = useExerciseHistory(exerciseId);
-  const [shareCard, setShareCard] = useState<ShareCard | null>(null);
-  const [shareVisible, setShareVisible] = useState(false);
+  const { prs } = usePrs();
+  const [lastSets, setLastSets] = useState<{ weight_kg: number; reps: number }[] | null>(null);
+  const [viewerVisible, setViewerVisible] = useState(false);
+  // Defaults to the account's gender · the manual toggle stays as an override.
+  const [videoGender, setVideoGender] = useState<'male' | 'female'>(
+    profile?.gender === 'male' ? 'male' : 'female'
+  );
 
   const exercise = exercises.find(e => e.id === exerciseId);
+  const pr = useMemo(() => prs.find(p => p.exercise_id === exerciseId) ?? null, [prs, exerciseId]);
 
+  // Last-session sets: newest completed log of the signed-in user that
+  // contains this exercise. Two-step (own logs → log exercises) because
+  // supabase can't order parent rows by a joined column reliably.
   useEffect(() => {
-    let mounted = true;
-    getFavoriteExerciseIds().then(ids => {
-      if (mounted) setIsFavorite(ids.includes(exerciseId));
-    });
-    return () => {
-      mounted = false;
-    };
-  }, [exerciseId]);
+    let cancelled = false;
+    (async () => {
+      if (!user) return;
+      try {
+        const { data: logRows, error: logsError } = await supabase
+          .from('workout_logs')
+          .select('id')
+          .eq('user_id', user.id)
+          .not('completed_at', 'is', null)
+          .order('completed_at', { ascending: false })
+          .limit(50);
+        if (logsError) throw logsError;
 
-  const handleToggleFavorite = async () => {
-    setIsFavorite(prev => !prev);
-    const updated = await toggleFavoriteExercise(exerciseId);
-    setIsFavorite(updated.includes(exerciseId));
-  };
+        const logIds = (logRows ?? []).map(row => row.id);
+        if (logIds.length === 0) {
+          if (!cancelled) setLastSets(null);
+          return;
+        }
+
+        const { data: exerciseRows, error: exercisesError } = await supabase
+          .from('workout_log_exercises')
+          .select('workout_log_id, sets_completed')
+          .eq('exercise_id', exerciseId)
+          .in('workout_log_id', logIds);
+        if (exercisesError) throw exercisesError;
+
+        const rowsByLog = new Map((exerciseRows ?? []).map((r: any) => [r.workout_log_id, r]));
+        const latest: any = logIds.map(id => rowsByLog.get(id)).find(Boolean);
+        const sets = latest && Array.isArray(latest.sets_completed) ? latest.sets_completed : [];
+        if (!cancelled) setLastSets(sets.length > 0 ? sets : null);
+      } catch {
+        if (!cancelled) setLastSets(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [exerciseId, user?.id]);
 
   const youtubeId = useMemo(() => {
     if (!exercise?.youtube_url || !YOUTUBE_REGEX.test(exercise.youtube_url)) return null;
     return extractYouTubeID(exercise.youtube_url);
   }, [exercise?.youtube_url]);
 
-  const steps = useMemo(() => splitIntoSteps(exercise?.description_mk ?? null), [exercise?.description_mk]);
+  // Dedicated steps column wins; legacy exercises fall back to splitting the
+  // free-text description. When steps exist, description_mk is a short intro.
+  const steps = useMemo(() => {
+    if (exercise?.instructions_mk) {
+      const lines = exercise.instructions_mk
+        .split(/\r?\n+/)
+        .map(line => line.trim())
+        .filter(Boolean);
+      if (lines.length > 0) return lines;
+    }
+    return splitIntoSteps(exercise?.description_mk ?? null);
+  }, [exercise?.instructions_mk, exercise?.description_mk]);
+  const intro = exercise?.instructions_mk ? exercise?.description_mk : null;
+
+  const maleUri = exercise?.video_url_male ?? null;
+  const femaleUri = exercise?.video_url_female ?? null;
+  const hasBothGenders = Boolean(maleUri && femaleUri);
+  const activeVideoUri =
+    (videoGender === 'male' ? maleUri : femaleUri) ?? exercise?.video_url ?? null;
 
   const handleSharePr = () => {
     if (!exercise || !best) return;
@@ -139,13 +210,13 @@ const ExerciseDetailScreen: React.FC = () => {
       date: best.logged_at,
       prev_weight_kg: null,
     };
-    setShareCard(card);
-    setShareVisible(true);
+    (navigation as any).navigate('ShareCard', { card });
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
       <AmbientBackground />
+      <SafeAreaView style={styles.safe}>
       {loading ? (
         <LoadingSpinner fullScreen text="Вчитување..." />
       ) : !exercise ? (
@@ -158,23 +229,31 @@ const ExerciseDetailScreen: React.FC = () => {
       ) : (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           <View style={styles.hero}>
-            {exercise.video_url ? (
-              <R2VideoPlayer uri={exercise.video_url} />
+            {activeVideoUri ? (
+              <R2VideoPlayer key={activeVideoUri} uri={activeVideoUri} />
             ) : youtubeId && YoutubeIframe ? (
               <View style={styles.videoWrapper}>
                 <YoutubeIframe height={VIDEO_HEIGHT} videoId={youtubeId} play={false} />
               </View>
             ) : exercise.thumbnail_url ? (
-              <Image source={{ uri: exercise.thumbnail_url }} style={styles.heroImage} />
+              <TouchableOpacity
+                style={styles.heroImage}
+                activeOpacity={0.9}
+                onPress={() => setViewerVisible(true)}
+                accessibilityRole="imagebutton"
+                accessibilityLabel="Отвори на цел екран"
+              >
+                <Image source={{ uri: exercise.thumbnail_url }} style={styles.heroImage} />
+              </TouchableOpacity>
             ) : (
               <View style={[styles.heroImage, styles.heroPlaceholder]}>
                 <Dumbbell size={40} color={colors.textMuted} />
               </View>
             )}
 
-            {!youtubeId && !exercise.video_url && exercise.thumbnail_url && (
-              <View pointerEvents="none" style={styles.playBadge}>
-                <Play size={28} color={colors.onPrimary} fill={colors.onPrimary} />
+            {!youtubeId && !activeVideoUri && exercise.thumbnail_url && (
+              <View pointerEvents="none" style={styles.expandBadge}>
+                <Maximize2 size={16} color="#fff" />
               </View>
             )}
 
@@ -188,24 +267,36 @@ const ExerciseDetailScreen: React.FC = () => {
               <ChevronLeft color={colors.text} size={24} />
             </TouchableOpacity>
 
-            <TouchableOpacity
-              onPress={handleToggleFavorite}
-              style={styles.favoriteBadge}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-            >
-              <Heart
-                size={16}
-                color={colors.primary}
-                fill={isFavorite ? colors.primary : 'transparent'}
-              />
-              <Text style={styles.favoriteText}>
-                {isFavorite ? 'Отстрани од омилени' : 'Додади во омилени'}
-              </Text>
-            </TouchableOpacity>
           </View>
 
           <View style={styles.content}>
+            {hasBothGenders && (
+              <View style={styles.genderRow}>
+                {([
+                  { key: 'male', label: 'Маж' },
+                  { key: 'female', label: 'Жена' },
+                ] as const).map(opt => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[styles.genderChip, videoGender === opt.key && styles.genderChipActive]}
+                    onPress={() => setVideoGender(opt.key)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: videoGender === opt.key }}
+                  >
+                    <Text
+                      style={[
+                        styles.genderChipText,
+                        videoGender === opt.key && styles.genderChipTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
             <Text style={styles.name}>{exercise.name_mk}</Text>
 
             <View style={styles.badgeRow}>
@@ -225,6 +316,8 @@ const ExerciseDetailScreen: React.FC = () => {
               )}
             </View>
 
+            {intro ? <Text style={styles.introText}>{intro}</Text> : null}
+
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Инструкции за изведба</Text>
               {steps.length > 0 ? (
@@ -241,40 +334,71 @@ const ExerciseDetailScreen: React.FC = () => {
               )}
             </View>
 
-            {!historyLoading && history.length > 0 && best && (
+            {user && !historyLoading && (
               <View style={styles.progressCard}>
                 <View style={styles.progressHeader}>
-                  <Text style={styles.progressTitle}>Твој прогрес</Text>
-                  <TouchableOpacity
-                    onPress={handleSharePr}
-                    hitSlop={8}
-                    accessibilityLabel="Сподели рекорд"
-                  >
-                    <Share2 size={18} color={colors.primary} />
-                  </TouchableOpacity>
+                  <Text style={styles.progressTitle}>Твој напредок</Text>
+                  {best && (
+                    <TouchableOpacity
+                      onPress={handleSharePr}
+                      hitSlop={8}
+                      accessibilityLabel="Сподели рекорд"
+                    >
+                      <Share2 size={18} color={colors.primary} />
+                    </TouchableOpacity>
+                  )}
                 </View>
-                <TrendLineChart
-                  points={history.map(h => ({ date: h.logged_at, value: h.top_weight_kg }))}
-                  unit="кг"
-                />
-                <Text style={styles.progressBest}>
-                  Најдобро: {best.top_weight_kg} кг × {best.top_reps} ({formatDateMK(best.logged_at)})
-                </Text>
+                {history.length === 0 ? (
+                  <Text style={styles.progressEmpty}>Сè уште нема запишани сетови.</Text>
+                ) : (
+                  <>
+                    {history.length >= 2 && (
+                      <TrendLineChart
+                        points={history.map(h => ({ date: h.logged_at, value: h.top_weight_kg }))}
+                        unit="кг"
+                      />
+                    )}
+                    {(pr || best) && (
+                      <Text style={styles.progressBest}>
+                        Рекорд: {formatSetWeight(pr ? pr.best_weight_kg : best!.top_weight_kg)} кг ×{' '}
+                        {pr ? pr.best_reps : best!.top_reps}
+                      </Text>
+                    )}
+                    {lastSets && (
+                      <Text style={styles.progressLast}>
+                        Последен пат:{' '}
+                        {lastSets
+                          .map(s => `${formatSetWeight(s.weight_kg || 0)}×${s.reps || 0}`)
+                          .join(', ')}
+                      </Text>
+                    )}
+                  </>
+                )}
               </View>
             )}
           </View>
         </ScrollView>
       )}
-
-      <ShareSheet visible={shareVisible} card={shareCard} onClose={() => setShareVisible(false)} />
-    </SafeAreaView>
+      {exercise?.thumbnail_url && (
+        <ImageViewerModal
+          uri={exercise.thumbnail_url}
+          visible={viewerVisible}
+          onClose={() => setViewerVisible(false)}
+        />
+      )}
+      </SafeAreaView>
+    </View>
   );
 };
 
 const makeStyles = (c: AppColors) => StyleSheet.create({
-  safe: {
+  root: {
     flex: 1,
     backgroundColor: c.background,
+  },
+  safe: {
+    flex: 1,
+    backgroundColor: 'transparent',
   },
   scrollContent: {
     paddingBottom: SPACING.xl,
@@ -297,12 +421,14 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playBadge: {
+  expandBadge: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    top: SPACING.md,
+    right: SPACING.md,
+    width: 32,
+    height: 32,
+    borderRadius: 9999,
+    backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -317,27 +443,33 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  favoriteBadge: {
-    position: 'absolute',
-    bottom: SPACING.md,
-    right: SPACING.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: c.surface,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 9999,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-  },
-  favoriteText: {
-    fontFamily: FONTS.bodyBold,
-    fontSize: FONTS.sizes.xs,
-    color: c.text,
-  },
   content: {
     padding: SPACING.md,
+  },
+  genderRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  genderChip: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: 9999,
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  genderChipActive: {
+    backgroundColor: c.primaryTint,
+    borderColor: c.primaryTintBorder,
+  },
+  genderChipText: {
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: FONTS.sizes.sm,
+    color: c.textSecondary,
+  },
+  genderChipTextActive: {
+    color: c.primary,
   },
   name: {
     fontFamily: FONTS.heading,
@@ -365,6 +497,13 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xs,
     letterSpacing: 0.5,
     color: c.text,
+  },
+  introText: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.md,
+    lineHeight: 24,
+    color: c.textSecondary,
+    marginBottom: SPACING.lg,
   },
   section: {
     marginBottom: SPACING.lg,
@@ -424,6 +563,17 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.sm,
     color: c.textSecondary,
     marginTop: SPACING.sm,
+  },
+  progressLast: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.sm,
+    color: c.textMuted,
+    marginTop: SPACING.xs,
+  },
+  progressEmpty: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.sm,
+    color: c.textMuted,
   },
   notFound: {
     flex: 1,

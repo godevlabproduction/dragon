@@ -1,5 +1,5 @@
 /**
- * Theme palettes — dark (the original Dragon look) and a light counterpart
+ * Theme palettes · dark (the original Dragon look) and a light counterpart
  * with identical keys, so any component can theme by swapping the object.
  * `COLORS` in utils/constants.ts stays = darkColors for back-compat while
  * screens migrate to useTheme().colors.
@@ -37,13 +37,23 @@ export const darkColors = {
   premiumDark: '#0EA5E9',
   free: '#8A8782',
   locked: '#2A2A2A',
+  // Semantic tints · translucent accent surfaces that adapt per theme.
+  // Use these instead of hardcoded rgba(56,189,248,…) literals.
+  primaryTint: 'rgba(56, 189, 248, 0.16)',
+  primaryTintStrong: 'rgba(56, 189, 248, 0.24)',
+  primaryTintBorder: 'rgba(56, 189, 248, 0.40)',
+  primaryBright: '#7DD3FC',
+  successTint: 'rgba(39, 201, 109, 0.16)',
+  warningTint: 'rgba(245, 158, 11, 0.16)',
+  errorTint: 'rgba(255, 75, 75, 0.14)',
+  scrim: 'rgba(0, 0, 0, 0.60)',
 };
 
 export type AppColors = typeof darkColors;
 
 export const lightColors: AppColors = {
   background: '#EAEEF4',
-  // Translucent DARK-on-light surfaces — mirror the dark theme's translucency
+  // Translucent DARK-on-light surfaces · mirror the dark theme's translucency
   // so glass/panels read as subtle tints over the light ambient ground.
   // Deepened for card definition on the light ground.
   surface: 'rgba(15,25,45,0.07)',
@@ -76,4 +86,12 @@ export const lightColors: AppColors = {
   premiumDark: '#0369A1',
   free: '#8A8782',
   locked: '#CBD5E1',
+  primaryTint: 'rgba(2, 132, 199, 0.12)',
+  primaryTintStrong: 'rgba(2, 132, 199, 0.18)',
+  primaryTintBorder: 'rgba(2, 132, 199, 0.35)',
+  primaryBright: '#0369A1',
+  successTint: 'rgba(22, 163, 74, 0.14)',
+  warningTint: 'rgba(217, 119, 6, 0.14)',
+  errorTint: 'rgba(220, 38, 38, 0.12)',
+  scrim: 'rgba(15, 25, 45, 0.45)',
 };

@@ -1,5 +1,5 @@
 /**
- * HomeEditScreen — Samsung-Health-style Home customization: drag to reorder,
+ * HomeEditScreen · Samsung-Health-style Home customization: drag to reorder,
  * toggle each card on/off. Saves the ordered layout to the user's profile.
  */
 
@@ -60,7 +60,7 @@ const HomeEditScreen: React.FC = () => {
           <Switch
             value={item.visible}
             onValueChange={() => toggle(item.key)}
-            trackColor={{ false: colors.surfaceHighest, true: 'rgba(56,189,248,0.5)' }}
+            trackColor={{ false: colors.surfaceHighest, true: colors.primaryTintBorder }}
             thumbColor={item.visible ? colors.primary : '#f4f3f4'}
           />
         </View>
@@ -136,8 +136,8 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderColor: c.border,
   },
   rowActive: {
-    backgroundColor: 'rgba(56,189,248,0.12)',
-    borderColor: 'rgba(56,189,248,0.35)',
+    backgroundColor: c.primaryTint,
+    borderColor: c.primaryTintBorder,
   },
   handle: { padding: 2 },
   label: { flex: 1, fontFamily: FONTS.bodySemiBold, fontSize: 15, color: c.text },

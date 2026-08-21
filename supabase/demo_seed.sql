@@ -1,5 +1,5 @@
 -- ============================================================
--- DEMO SEED — client account for the client presentation
+-- DEMO SEED. client account for the client presentation
 -- Client: gogevgelija@gmail.com (auth user created via admin API)
 -- Re-runnable: cleans its own previous data first.
 -- ============================================================
@@ -34,7 +34,7 @@ BEGIN
   DELETE FROM weekly_plans WHERE user_id = client_id;
   DELETE FROM progress_entries WHERE user_id = client_id;
   DELETE FROM conversations WHERE user_id = client_id;
-  DELETE FROM programs WHERE created_by = trainer_id AND name = 'Сила и Форма — 8 недели';
+  DELETE FROM programs WHERE created_by = trainer_id AND name = 'Сила и Форма. 8 недели';
 
   -- Exercise ids
   SELECT id INTO ex_bench  FROM exercises WHERE name_en = 'Bench Press';
@@ -49,7 +49,7 @@ BEGIN
 
   -- Program + workouts
   INSERT INTO programs (name, description, duration_weeks, days_per_week, difficulty, is_starter, created_by)
-  VALUES ('Сила и Форма — 8 недели', 'Програма за градење сила и мускулна маса, 3 тренинзи неделно.', 8, 3, 'intermediate', false, trainer_id)
+  VALUES ('Сила и Форма. 8 недели', 'Програма за градење сила и мускулна маса, 3 тренинзи неделно.', 8, 3, 'intermediate', false, trainer_id)
   RETURNING id INTO program_id;
 
   INSERT INTO workouts (program_id, name, description, estimated_duration_minutes, created_by)
@@ -73,7 +73,7 @@ BEGIN
   -- This week's plan: Mon=Push, Wed=Pull, Fri=Legs
   INSERT INTO weekly_plans (user_id, program_id, week_number, start_date, end_date, coach_notes, assigned_by)
   VALUES (client_id, program_id, 1, week_start, week_start + 6,
-          'Одлична работа минатата недела! Оваа недела фокус на техника кај мртво кревање — контролирано спуштање. Пиј доволно вода.',
+          'Одлична работа минатата недела! Оваа недела фокус на техника кај мртво кревање. контролирано спуштање. Пиј доволно вода.',
           trainer_id)
   RETURNING id INTO plan_id;
 
@@ -123,8 +123,8 @@ BEGIN
 
   INSERT INTO messages (conversation_id, sender_id, recipient_id, content, created_at, read_at) VALUES
     (conv_id, client_id, trainer_id, 'Здраво тренеру! Завршив со денешниот тренинг, мртвото одеше одлично 💪', NOW() - interval '26 hours', NOW() - interval '25 hours'),
-    (conv_id, trainer_id, client_id, 'Браво Филип! Видов во логовите — 125кг за 5 повторувања е нов рекорд. Петок нозете, спреми се 😄', NOW() - interval '24 hours', NOW() - interval '23 hours'),
-    (conv_id, trainer_id, client_id, 'И не заборавај — оваа недела фокус на хидратација, минимум 2.5л дневно.', NOW() - interval '2 hours', NULL);
+    (conv_id, trainer_id, client_id, 'Браво Филип! Видов во логовите. 125кг за 5 повторувања е нов рекорд. Петок нозете, спреми се 😄', NOW() - interval '24 hours', NOW() - interval '23 hours'),
+    (conv_id, trainer_id, client_id, 'И не заборавај. оваа недела фокус на хидратација, минимум 2.5л дневно.', NOW() - interval '2 hours', NULL);
 
   RAISE NOTICE 'Demo seed complete for %', client_id;
 END $$;

@@ -186,24 +186,34 @@ export const photoTypeLabel = (type: string): string => PHOTO_TYPE_LABELS_MK[typ
 
 /**
  * Build the week's 7 workout_days rows from a program's workouts, honoring
- * each workout's own day_number (set via the ProgramsPage weekly grid)
- * instead of forcing a fixed Mon/Wed/Fri template. Workouts without an
- * explicit day_number (legacy/never-placed-on-the-grid) fill whatever days
- * are still open, in order, so nothing gets silently dropped or duplicated
- * onto a day another workout already owns.
+ * each workout's own day_numbers (set via the ProgramsPage weekly grid)
+ * instead of forcing a fixed Mon/Wed/Fri template. A workout placed on
+ * several days (e.g. Грб/Бицепс run twice a week) claims every one of its
+ * open days · the same workout_id ends up on more than one output row,
+ * sharing one workout rather than duplicating it. Workouts without any
+ * explicit day (or whose requested days all collided) fill whatever days
+ * are still open, in order, so nothing gets silently dropped.
  */
 const buildWorkoutDayRows = (
-  workoutList: { id: string; day_number: number | null }[],
+  workoutList: { id: string; day_numbers: number[] | null }[],
   weeklyPlanId: string
 ) => {
   const assigned = new Map<number, { id: string }>();
   const unplaced: { id: string }[] = [];
   for (const w of workoutList) {
-    if (w.day_number != null && w.day_number >= 1 && w.day_number <= 7 && !assigned.has(w.day_number)) {
-      assigned.set(w.day_number, w);
-    } else {
+    const validDays = [...new Set(w.day_numbers ?? [])].filter((d) => d >= 1 && d <= 7);
+    if (validDays.length === 0) {
       unplaced.push(w);
+      continue;
     }
+    let placedAny = false;
+    for (const day of validDays) {
+      if (!assigned.has(day)) {
+        assigned.set(day, w);
+        placedAny = true;
+      }
+    }
+    if (!placedAny) unplaced.push(w);
   }
   for (let day = 1; day <= 7 && unplaced.length; day++) {
     if (!assigned.has(day)) assigned.set(day, unplaced.shift()!);
@@ -355,7 +365,9 @@ export const useClients = () => {
 
 export interface ClientDetailData {
   profile: ClientRow | null;
-  currentPlan: CurrentWeeklyPlan | null;
+  /** Every program currently assigned to this client (a client can have
+   * several concurrent plans now) · one row per assigned program. */
+  currentPlans: CurrentWeeklyPlan[];
   programs: ProgramOption[];
   mealPlans: MealPlanOption[];
   mealAssignment: CurrentMealAssignment | null;
@@ -370,7 +382,7 @@ export interface ClientDetailData {
 
 const EMPTY_DETAIL: ClientDetailData = {
   profile: null,
-  currentPlan: null,
+  currentPlans: [],
   programs: [],
   mealPlans: [],
   mealAssignment: null,
@@ -573,9 +585,7 @@ export const useClientDetail = (clientId: string) => {
           )
           .eq('user_id', clientId)
           .eq('start_date', start)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+          .order('created_at', { ascending: false }),
         supabase
           .from('programs')
           .select('id, name, duration_weeks, days_per_week, difficulty')
@@ -628,7 +638,7 @@ export const useClientDetail = (clientId: string) => {
 
       setData({
         profile: (profileRes.data as ClientRow | null) ?? null,
-        currentPlan: (planRes.data as unknown as CurrentWeeklyPlan | null) ?? null,
+        currentPlans: (planRes.data as unknown as CurrentWeeklyPlan[]) ?? [],
         programs: (programsRes.data as ProgramOption[]) ?? [],
         mealPlans: (mealPlansRes.data as MealPlanOption[]) ?? [],
         mealAssignment: (mealAssignRes.data as unknown as CurrentMealAssignment | null) ?? null,
@@ -666,56 +676,103 @@ interface Result {
 }
 
 /**
- * Create a weekly_plan (+ 7 workout_days) for the current week from a program,
- * mirroring the mobile TrainerClientDetail logic. If `replacePlanId` is set,
- * the existing plan is deleted first (its workout_days cascade / or are removed
- * with it via the same FK the mobile relies on).
+ * Assign a program to a client · creates a weekly_plan (+ 7 workout_days)
+ * for every week of the program, starting this week. Additive: a client can
+ * have several concurrent programs, so this never touches any plan already
+ * assigned. Use `removeClientProgram` first if the coach wants to replace
+ * one outright rather than run it alongside the others.
  */
 export const assignProgram = async (
   clientId: string,
   programId: string,
-  assignedBy: string,
-  replacePlanId?: string
+  assignedBy: string
 ): Promise<Result> => {
   try {
-    if (replacePlanId) {
-      const { error: delError } = await supabase.from('weekly_plans').delete().eq('id', replacePlanId);
-      if (delError) throw delError;
-    }
+    const { start: currentWeekStart, monday } = currentWeekBounds();
 
-    const { start, end } = currentWeekBounds();
-
-    const { data: workouts, error: workoutsError } = await supabase
-      .from('workouts')
-      .select('id, day_number')
-      .eq('program_id', programId)
-      .order('created_at', { ascending: true });
-    if (workoutsError) throw workoutsError;
-
-    const workoutList = (workouts ?? []) as { id: string; day_number: number | null }[];
-
-    const { data: newPlan, error: planError } = await supabase
+    // Guard against assigning the same program twice while it's already
+    // running · would otherwise create a second, indistinguishable set of
+    // weekly_plans rows for the same program.
+    const { data: existing, error: existingError } = await supabase
       .from('weekly_plans')
-      .insert({
-        user_id: clientId,
-        program_id: programId,
-        week_number: 1,
-        start_date: start,
-        end_date: end,
-        assigned_by: assignedBy,
-      })
       .select('id')
-      .single();
-    if (planError) throw planError;
+      .eq('user_id', clientId)
+      .eq('program_id', programId)
+      .gte('start_date', currentWeekStart)
+      .limit(1)
+      .maybeSingle();
+    if (existingError) throw existingError;
+    if (existing) return { success: false, error: 'Оваа програма веќе е доделена на клиентот.' };
 
-    const dayRows = buildWorkoutDayRows(workoutList, (newPlan as { id: string }).id);
+    const [{ data: workouts, error: workoutsError }, { data: program, error: programError }] =
+      await Promise.all([
+        supabase
+          .from('workouts')
+          .select('id, day_numbers')
+          .eq('program_id', programId)
+          .order('created_at', { ascending: true }),
+        supabase.from('programs').select('duration_weeks').eq('id', programId).single(),
+      ]);
+    if (workoutsError) throw workoutsError;
+    if (programError) throw programError;
 
-    const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
-    if (daysError) throw daysError;
+    const workoutList = (workouts ?? []) as { id: string; day_numbers: number[] | null }[];
+    const totalWeeks = Math.max(1, (program as { duration_weeks: number }).duration_weeks || 1);
+
+    // Assign every week of the program upfront, each repeating the same
+    // day/workout layout, so an N-week program shows all N weeks right
+    // away instead of only ever having week 1.
+    for (let week = 1; week <= totalWeeks; week++) {
+      const weekMonday = new Date(monday);
+      weekMonday.setDate(monday.getDate() + (week - 1) * 7);
+      const weekSunday = new Date(weekMonday);
+      weekSunday.setDate(weekMonday.getDate() + 6);
+
+      const { data: newPlan, error: planError } = await supabase
+        .from('weekly_plans')
+        .insert({
+          user_id: clientId,
+          program_id: programId,
+          week_number: week,
+          start_date: localDateString(weekMonday),
+          end_date: localDateString(weekSunday),
+          assigned_by: assignedBy,
+        })
+        .select('id')
+        .single();
+      if (planError) throw planError;
+
+      const dayRows = buildWorkoutDayRows(workoutList, (newPlan as { id: string }).id);
+
+      const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
+      if (daysError) throw daysError;
+    }
 
     return { success: true };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Не успеа доделувањето на програмата.';
+    return { success: false, error: message };
+  }
+};
+
+/**
+ * Remove one specific program from a client's concurrently-assigned plans ·
+ * deletes that program's remaining weekly_plans (this week onward), leaving
+ * any other assigned programs untouched.
+ */
+export const removeClientProgram = async (clientId: string, programId: string): Promise<Result> => {
+  try {
+    const { start: currentWeekStart } = currentWeekBounds();
+    const { error } = await supabase
+      .from('weekly_plans')
+      .delete()
+      .eq('user_id', clientId)
+      .eq('program_id', programId)
+      .gte('start_date', currentWeekStart);
+    if (error) throw error;
+    return { success: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Не успеа отстранувањето на програмата.';
     return { success: false, error: message };
   }
 };

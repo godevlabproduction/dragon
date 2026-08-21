@@ -3,16 +3,48 @@
  *
  * Trainer-side CRUD over meal_plans / meal_plan_items / meal_plan_assignments.
  * Trainer RLS covers all writes. assign() deactivates any existing active
- * assignment for the user before inserting the new one — a partial unique
+ * assignment for the user before inserting the new one · a partial unique
  * index enforces exactly one active assignment per user, so insert-before-
  * deactivate would violate it.
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../services/supabase';
+import * as FileSystem from 'expo-file-system/legacy';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../services/supabase';
 import { MealPlan, MealPlanItem, MealSlot } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+
+const MEAL_IMAGES_BUCKET = 'meal-images';
+
+/** Upload a meal photo picked by the trainer · same streaming-upload
+ * pattern as feed images (RN's fetch() can't reliably send Blob bodies). */
+export const uploadMealImage = async (
+  trainerId: string,
+  uri: string,
+  mimeType?: string
+): Promise<string> => {
+  const mime = mimeType || 'image/jpeg';
+  const ext = mime.includes('png') ? 'png' : 'jpg';
+  const path = `${trainerId}/${Date.now()}.${ext}`;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error('Не сте најавени.');
+  const endpoint = `${SUPABASE_URL}/storage/v1/object/${MEAL_IMAGES_BUCKET}/${path}`;
+  const task = FileSystem.createUploadTask(
+    endpoint,
+    uri,
+    {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': mime, 'x-upsert': 'false' },
+    }
+  );
+  const up = await task.uploadAsync();
+  if (!up || up.status < 200 || up.status >= 300) throw new Error(`Прикачувањето не успеа (${up?.status ?? 0}).`);
+  const { data } = supabase.storage.from(MEAL_IMAGES_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+};
 
 export const useMealPlanBuilder = () => {
   const { user } = useAuthContext();
@@ -51,11 +83,12 @@ export const useMealPlanBuilder = () => {
   const addItem = async (input: {
     plan_id: string; weekday: number; slot: MealSlot; name: string;
     calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; notes?: string;
+    prep_notes?: string | null; image_url?: string | null;
   }) => {
     const sort_order = itemsFor(input.plan_id).filter(
       (i) => i.weekday === input.weekday && i.slot === input.slot
     ).length;
-    // calories is NOT NULL DEFAULT 0 in the DB — a name-only meal stores 0.
+    // calories is NOT NULL DEFAULT 0 in the DB · a name-only meal stores 0.
     // protein_g/carbs_g/fat_g are nullable, so undefined is left absent.
     const { error } = await supabase.from('meal_plan_items').insert({
       ...input,
@@ -174,7 +207,7 @@ export const useMealPlanBuilder = () => {
     const { error: deactivateError } = await supabase.from('meal_plan_assignments')
       .update({ is_active: false })
       .eq('user_id', userId).eq('is_active', true);
-    // Bail out before the insert — otherwise it would hit the one-active-
+    // Bail out before the insert · otherwise it would hit the one-active-
     // assignment-per-user unique index and surface a raw Postgres error.
     if (deactivateError) return { success: false, error: deactivateError.message };
     const { error } = await supabase.from('meal_plan_assignments').insert({
@@ -201,7 +234,7 @@ export const useMealPlanBuilder = () => {
       .select('id, weekday').eq('plan_id', assignment.plan_id).lte('weekday', todayWd);
     const itemIds = (planItems ?? []).map((i) => i.id);
     if (itemIds.length === 0) return { eaten: 0, planned: 0 };
-    // Scope "eaten" to the ACTIVE plan's items — check-offs against a
+    // Scope "eaten" to the ACTIVE plan's items · check-offs against a
     // previously assigned plan must not inflate the compliance ratio.
     const { data: eatenRows } = await supabase.from('nutrition_entries')
       .select('id').eq('user_id', userId)

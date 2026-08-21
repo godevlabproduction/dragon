@@ -61,9 +61,12 @@ import {
   getWeeklyWorkouts,
   listExercises,
   listPrograms,
+  duplicateWorkout,
   removeWorkoutExercise,
   reorderWorkoutExercises,
+  setWorkoutDays,
   updateProgram,
+  updateWorkout,
   updateWorkoutExercise,
   type Difficulty,
   type Exercise,
@@ -313,6 +316,108 @@ function ExercisePickerModal({
   );
 }
 
+// -------------------- Workout days modal (multi-day placement) --------------------
+
+/**
+ * Lets the coach place the SAME workout on additional days of the week
+ * (e.g. Грб/Бицепс run twice a week) instead of duplicating it. Toggling a
+ * day already owned by another workout bumps that workout off the day
+ * first, mirroring the mobile day-picker's collision handling.
+ */
+function WorkoutDaysModal({
+  open,
+  workout,
+  workoutByDay,
+  onClose,
+  onToggle,
+}: {
+  open: boolean;
+  workout: WorkoutWithExercises | null;
+  workoutByDay: Map<number, WorkoutWithExercises>;
+  onClose: () => void;
+  onToggle: (dayNumber: number) => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={workout ? `Денови · ${workout.name}` : 'Денови'}
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Затвори
+        </Button>
+      }
+    >
+      <div className="pb-days-list">
+        {PROGRAM_DAYS.map((d) => {
+          const owner = workoutByDay.get(d.day);
+          const isThis = owner?.id === workout?.id;
+          const ownedByOther = owner && !isThis;
+          return (
+            <button
+              key={d.day}
+              type="button"
+              className={`pb-days-row${isThis ? ' pb-days-row--active' : ''}`}
+              onClick={() => onToggle(d.day)}
+            >
+              <span>{d.full}</span>
+              {isThis ? (
+                <span className="pb-days-row__tag pb-days-row__tag--active">Избрано</span>
+              ) : ownedByOther ? (
+                <span className="pb-days-row__tag">{owner!.name}</span>
+              ) : (
+                <span className="pb-days-row__tag">Слободно</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </Modal>
+  );
+}
+
+// -------------------- Rename workout modal --------------------
+
+function RenameWorkoutModal({
+  open,
+  workout,
+  saving,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  workout: WorkoutWithExercises | null;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (name: string) => void;
+}) {
+  const [name, setName] = useState('');
+
+  useEffect(() => {
+    if (open) setName(workout?.name ?? '');
+  }, [open, workout]);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Преименувај тренинг"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Откажи
+          </Button>
+          <Button onClick={() => onSave(name)} disabled={saving || !name.trim()}>
+            {saving ? 'Се зачувува…' : 'Зачувај'}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Име" value={name} onChange={(e) => setName(e.target.value)} placeholder="пр. Грб и бицепс" />
+    </Modal>
+  );
+}
+
 // -------------------- Draggable exercise (sidebar) --------------------
 
 function DraggableExercise({ exercise }: { exercise: Exercise }) {
@@ -429,6 +534,10 @@ function DayColumn({
   onRemove,
   onMove,
   onAdd,
+  onOpenDays,
+  onRename,
+  onDuplicate,
+  duplicating,
 }: {
   day: { day: number; full: string; short: string };
   workout: WorkoutWithExercises | undefined;
@@ -436,14 +545,35 @@ function DayColumn({
   onRemove: (we: WorkoutExercise) => void;
   onMove: (we: WorkoutExercise, direction: -1 | 1) => void;
   onAdd: (dayNumber: number) => void;
+  onOpenDays: (workout: WorkoutWithExercises) => void;
+  onRename: (workout: WorkoutWithExercises) => void;
+  onDuplicate: (workout: WorkoutWithExercises) => void;
+  duplicating: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `day-${day.day}` });
   const list = workout?.workout_exercises ?? [];
+  const otherDayCount = (workout?.day_numbers?.length ?? 0) - 1;
 
   return (
     <div className={`pb-day${isOver ? ' pb-day--over' : ''}`}>
       <div className="pb-day__head">
         <span className="pb-day__name">{day.full}</span>
+        {workout && (
+          <div className="pb-day__headActions">
+            <IconButton size="sm" aria-label="Преименувај тренинг" title="Преименувај" onClick={() => onRename(workout)}>
+              <Pencil size={12} />
+            </IconButton>
+            <IconButton
+              size="sm"
+              aria-label="Копирај тренинг"
+              title="Копирај"
+              disabled={duplicating}
+              onClick={() => onDuplicate(workout)}
+            >
+              <CopyPlus size={12} />
+            </IconButton>
+          </div>
+        )}
         <span className="pb-day__count">{list.length}</span>
       </div>
       <div ref={setNodeRef} className="pb-day__body">
@@ -465,6 +595,11 @@ function DayColumn({
           ))
         )}
       </div>
+      {workout && (
+        <button type="button" className="pb-day__days" onClick={() => onOpenDays(workout)}>
+          {otherDayCount > 0 ? `И на уште ${otherDayCount} ден(а)` : 'Стави и на друг ден'}
+        </button>
+      )}
       <button type="button" className="pb-day__add" onClick={() => onAdd(day.day)}>
         <Plus size={13} /> Додади вежба
       </button>
@@ -497,6 +632,10 @@ const ProgramsPage = () => {
     editing: null,
   });
   const [picker, setPicker] = useState<{ open: boolean; day: number }>({ open: false, day: 1 });
+  const [daysModal, setDaysModal] = useState<WorkoutWithExercises | null>(null);
+  const [renameModal, setRenameModal] = useState<WorkoutWithExercises | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [duplicatingWorkoutId, setDuplicatingWorkoutId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
     message: string;
     onConfirm: () => void;
@@ -513,7 +652,7 @@ const ProgramsPage = () => {
 
   const workoutByDay = useMemo(() => {
     const map = new Map<number, WorkoutWithExercises>();
-    for (const w of week) if (w.day_number != null) map.set(w.day_number, w);
+    for (const w of week) for (const d of w.day_numbers ?? []) map.set(d, w);
     return map;
   }, [week]);
 
@@ -588,6 +727,63 @@ const ProgramsPage = () => {
     if (!selectedId) return;
     const res = await addExerciseToDay(selectedId, dayNumber, exercise.id, coachId);
     if (!res.success) return toast.error(res.error ?? 'Не успеа додавањето.');
+    await loadWeek(selectedId);
+  };
+
+  /**
+   * Toggle `dayNumber` on/off the workout currently open in the days modal.
+   * Turning a day on that belongs to another workout bumps that workout off
+   * it first (never leaves two workouts silently sharing one day).
+   */
+  const handleToggleWorkoutDay = async (dayNumber: number) => {
+    if (!selectedId || !daysModal) return;
+    const current = daysModal.day_numbers ?? [];
+    const turningOn = !current.includes(dayNumber);
+
+    if (turningOn) {
+      const owner = week.find((w) => w.id !== daysModal.id && (w.day_numbers ?? []).includes(dayNumber));
+      if (owner) {
+        const ownerNext = (owner.day_numbers ?? []).filter((d) => d !== dayNumber);
+        const bumpRes = await setWorkoutDays(owner.id, ownerNext);
+        if (!bumpRes.success) return toast.error(bumpRes.error ?? 'Не успеа промената.');
+      }
+    }
+
+    const next = turningOn ? [...current, dayNumber] : current.filter((d) => d !== dayNumber);
+    const res = await setWorkoutDays(daysModal.id, next);
+    if (!res.success) return toast.error(res.error ?? 'Не успеа промената.');
+    await loadWeek(selectedId);
+    setDaysModal((prev) => (prev ? { ...prev, day_numbers: next.length ? next : null } : prev));
+  };
+
+  /**
+   * Deep-copy a workout (with its exercises) and immediately open the
+   * rename modal on the copy, so the coach can rename it right away
+   * instead of hunting for it under its auto-generated "(копија)" name.
+   */
+  const handleDuplicateWorkout = async (workout: WorkoutWithExercises) => {
+    if (!selectedId || duplicatingWorkoutId) return;
+    setDuplicatingWorkoutId(workout.id);
+    const res = await duplicateWorkout(workout, coachId);
+    setDuplicatingWorkoutId(null);
+    if (!res.success || !res.workout) return toast.error(res.error ?? 'Не успеа копирањето.');
+    await loadWeek(selectedId);
+    setRenameModal({ ...res.workout, workout_exercises: workout.workout_exercises });
+  };
+
+  const handleSaveRename = async (name: string) => {
+    if (!renameModal || !selectedId) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setRenaming(true);
+    const res = await updateWorkout(renameModal.id, {
+      name: trimmed,
+      description: renameModal.description,
+      estimated_duration_minutes: renameModal.estimated_duration_minutes,
+    });
+    setRenaming(false);
+    if (!res.success) return toast.error(res.error ?? 'Не успеа преименувањето.');
+    setRenameModal(null);
     await loadWeek(selectedId);
   };
 
@@ -812,6 +1008,10 @@ const ProgramsPage = () => {
                                   onRemove={handleRemoveExercise}
                                   onMove={handleMoveExercise}
                                   onAdd={(day) => setPicker({ open: true, day })}
+                                  onOpenDays={(w) => setDaysModal(w)}
+                                  onRename={(w) => setRenameModal(w)}
+                                  onDuplicate={(w) => void handleDuplicateWorkout(w)}
+                                  duplicating={duplicatingWorkoutId === workoutByDay.get(d.day)?.id}
                                 />
                               ))}
                             </div>
@@ -891,6 +1091,22 @@ const ProgramsPage = () => {
           setPicker((p) => ({ ...p, open: false }));
           void dropExerciseOnDay(picker.day, exercise);
         }}
+      />
+
+      <RenameWorkoutModal
+        open={renameModal != null}
+        workout={renameModal}
+        saving={renaming}
+        onClose={() => setRenameModal(null)}
+        onSave={(name) => void handleSaveRename(name)}
+      />
+
+      <WorkoutDaysModal
+        open={daysModal != null}
+        workout={daysModal}
+        workoutByDay={workoutByDay}
+        onClose={() => setDaysModal(null)}
+        onToggle={(dayNumber) => void handleToggleWorkoutDay(dayNumber)}
       />
 
       <ConfirmDialog

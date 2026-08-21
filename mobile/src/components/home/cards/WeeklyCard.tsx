@@ -1,13 +1,14 @@
 /**
- * WeeklyCard ('weekly') — the 7-bar "Неделен напредок" block, ported from
+ * WeeklyCard ('weekly') · the 7-bar "Неделен напредок" block, ported from
  * HomeScreen. Queries workout_logs for the current Mon–Sun week and fills a
  * bar per completed day. Taps through to Progress.
  */
 
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { useAuthContext } from '../../../contexts/AuthContext';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { supabase } from '../../../services/supabase';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -55,11 +56,9 @@ export const WeeklyCard: React.FC = () => {
     }
   }, [profile?.id]);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchWeekCompletion();
-    }, [fetchWeekCompletion])
-  );
+  // Focus-triggered refetch with a stale guard (same pattern as the other
+  // home cards) so a finished workout fills its bar on return to Home.
+  useFocusRefetch(fetchWeekCompletion, 5_000);
 
   return (
     <View style={styles.card}>
@@ -139,7 +138,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderRadius: 4,
   },
   barLabel: {
-    fontSize: 10,
+    fontSize: FONTS.sizes.xs,
     fontFamily: FONTS.body,
     color: c.textMuted,
     marginTop: 6,

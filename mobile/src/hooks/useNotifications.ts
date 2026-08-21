@@ -1,5 +1,5 @@
 /**
- * useNotifications — activity feed + live unread badge.
+ * useNotifications · activity feed + live unread badge.
  * Rows are written by DB triggers; the app only reads / marks read.
  */
 

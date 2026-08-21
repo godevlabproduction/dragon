@@ -1,12 +1,12 @@
 /**
- * Glass primitives — the app's "liquid glass" material system.
+ * Glass primitives · the app's "liquid glass" material system.
  *
  * GlassSurface: real backdrop blur on iOS/web AND Android (via expo-blur's
  * Dimezis method). Falls back to a solid frosted tint when the OS refuses
- * blur — i.e. iOS "Reduce Transparency" is on (UIVisualEffectView blur is
- * disabled system-wide) — so those users get a clean card instead of a
+ * blur · i.e. iOS "Reduce Transparency" is on (UIVisualEffectView blur is
+ * disabled system-wide) · so those users get a clean card instead of a
  * near-invisible one. The 1px top-edge highlight is what visually sells
- * "glass" — do not remove it.
+ * "glass" · do not remove it.
  *
  * AmbientBackground: a deep blue-black vertical gradient. Blur is invisible
  * over a flat color; every screen needs this behind it so glass surfaces
@@ -21,6 +21,7 @@ import {
   ViewStyle,
   StyleProp,
   AccessibilityInfo,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -47,13 +48,7 @@ const useReduceTransparency = (): boolean => {
 };
 
 // Real backdrop blur on Android needs expo-blur's Dimezis method; on iOS/web
-// it is ignored (native blur is used). Applied only where the BlurView has
-// on-screen content behind it in the same window — NOT inside a Modal, where
-// Dimezis captures nothing (see GlassSheet).
-const androidBlur =
-  Platform.OS === 'android' ? { experimentalBlurMethod: 'dimezisBlurView' as const } : {};
-
-// Blur tint follows the theme (dark ↔ light); no iOS system material — those
+// Blur tint follows the theme (dark ↔ light); no iOS system material · those
 // carry a gray vibrancy veil we don't want. Intensity per call site controls
 // how see-through it is.
 
@@ -72,9 +67,11 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   intensity = 50,
   borderless = false,
 }) => {
-  // Android now blurs via Dimezis; the only no-blur case is iOS Reduce
-  // Transparency, which gets the solid frosted fallback.
-  const canBlur = !useReduceTransparency();
+  // Android's Dimezis live blur re-captures the view hierarchy every frame -
+  // visible lag on mid-range devices and a shifting blue wash. Android gets
+  // the fast solid frosted fallback; live blur is iOS/web only.
+  const reduce = useReduceTransparency();
+  const canBlur = Platform.OS !== 'android' && !reduce;
   const { isDark } = useTheme();
 
   return (
@@ -90,12 +87,11 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
           <BlurView
             tint={isDark ? 'dark' : 'light'}
             intensity={intensity}
-            {...androidBlur}
             style={StyleSheet.absoluteFill}
           />
           {/* Android's Dimezis blur is lighter than an iOS material, so it
               still needs a faint tint for depth + text legibility. iOS gets
-              none — the system material already reads correctly. */}
+              none · the system material already reads correctly. */}
           {Platform.OS === 'android' && (
             <View style={[StyleSheet.absoluteFill, isDark ? styles.innerTint : styles.innerTintLight]} />
           )}
@@ -109,7 +105,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
 };
 
 /**
- * GlassSheet — blurred bottom-sheet material (modals/composers).
+ * GlassSheet · blurred bottom-sheet material (modals/composers).
  * Always lives inside a Modal, so Android uses an opaque sheet: Dimezis blur
  * captures nothing across the separate modal window. iOS falls back to opaque
  * too when Reduce Transparency is on.
@@ -128,15 +124,23 @@ export const GlassSheet: React.FC<{ children?: ReactNode; style?: StyleProp<View
       ? 'rgba(255,255,255,0.55)'
       : '#FFFFFF';
   return (
-    <View style={[isDark ? styles.sheet : styles.sheetLight, style]}>
-      {canBlur && (
-        <BlurView tint={isDark ? 'dark' : 'light'} intensity={80} style={StyleSheet.absoluteFill} />
-      )}
-      {/* Lighter scrim over the iOS material so it still reads as glass; opaque
-          only when there's no blur (Android / Reduce Transparency). */}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }]} />
-      {children}
-    </View>
+    // Keyboard handling for every sheet in the app: iOS needs the sheet padded
+    // above the keyboard (Android resizes the window itself · default
+    // softwareKeyboardLayoutMode "resize", KAV would double-shift there).
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      enabled={Platform.OS === 'ios'}
+    >
+      <View style={[isDark ? styles.sheet : styles.sheetLight, style]}>
+        {canBlur && (
+          <BlurView tint={isDark ? 'dark' : 'light'} intensity={80} style={StyleSheet.absoluteFill} />
+        )}
+        {/* Lighter scrim over the iOS material so it still reads as glass; opaque
+            only when there's no blur (Android / Reduce Transparency). */}
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: scrim }]} />
+        {children}
+      </View>
+    </KeyboardAvoidingView>
   );
 };
 

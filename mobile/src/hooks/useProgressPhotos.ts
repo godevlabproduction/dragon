@@ -5,7 +5,7 @@
  * library, uploading to Supabase Storage and inserting a `progress_photos`
  * row.
  *
- * Pass `userId` to view another user's photos (trainers only, per RLS —
+ * Pass `userId` to view another user's photos (trainers only, per RLS -
  * `trainers_read_all_photos`). When viewing someone else, `addPhoto` /
  * `deletePhoto` still only ever act on the signed-in user's own rows.
  */
@@ -15,6 +15,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../services/supabase';
 import { ProgressPhoto, PhotoType } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
+import { localDateString } from '../utils/formatters';
 
 const PHOTOS_BUCKET = 'progress-photos';
 
@@ -45,7 +46,7 @@ export const useProgressPhotos = (userId?: string) => {
         .from('progress_photos')
         .select('*')
         .eq('user_id', targetId)
-        // full history for the monthly-grid screen — the horizontal
+        // full history for the monthly-grid screen · the horizontal
         // carousel on ProgressScreen only shows a handful anyway.
         .order('taken_at', { ascending: false })
         .limit(500);
@@ -85,7 +86,7 @@ export const useProgressPhotos = (userId?: string) => {
       setError(null);
 
       const asset = result.assets[0];
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDateString();
       const storagePath = `${user.id}/${Date.now()}.jpg`;
 
       const response = await fetch(asset.uri);
@@ -97,7 +98,7 @@ export const useProgressPhotos = (userId?: string) => {
 
       if (uploadError) throw uploadError;
 
-      // progress-photos is a PRIVATE bucket — getPublicUrl() would silently
+      // progress-photos is a PRIVATE bucket · getPublicUrl() would silently
       // store a dead link (Supabase's /object/public/ route 404s for
       // non-public buckets). Sign it instead so the photo actually renders.
       const { data: signedData, error: signError } = await supabase.storage
@@ -139,7 +140,7 @@ export const useProgressPhotos = (userId?: string) => {
     return { success: !deleteError };
   };
 
-  // Photos live in a private bucket — share flows need a temporary signed
+  // Photos live in a private bucket · share flows need a temporary signed
   // URL rather than the (broken, private) public URL.
   const signedUrl = async (storagePath: string) => {
     const { data } = await supabase.storage

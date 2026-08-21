@@ -28,6 +28,8 @@ const MainNavigator: React.FC = () => {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
+        lazy: true,
+        freezeOnBlur: true,
       }}
       sceneContainerStyle={{ backgroundColor: colors.background }}
     >

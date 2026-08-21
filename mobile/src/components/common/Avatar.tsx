@@ -1,27 +1,44 @@
 /**
  * Avatar Component
  *
- * Circular avatar with image or initials fallback
+ * Circular avatar with image or initials fallback. Uses expo-image with a
+ * memory-disk cache + recyclingKey · avatars are the highest-frequency remote
+ * image in the app (every feed/message/friend row), so RN's uncached Image
+ * re-downloaded on every mount (P27). Accepts either a precomputed `initials`
+ * or a full `name` it derives word-initials from (U11).
  */
 
 import React from 'react';
-import { View, Text, Image, StyleSheet, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { FONTS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
 interface AvatarProps {
   imageUrl?: string | null;
-  initials: string;
+  /** Precomputed initials (legacy callers). */
+  initials?: string;
+  /** Full display name · word initials are derived ("Филип Мицевски" → "ФМ"). */
+  name?: string;
   size?: number;
   showBorder?: boolean;
   borderColor?: string;
   style?: ViewStyle;
 }
 
+export const initialsFromName = (value: string): string =>
+  value
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0]?.toUpperCase())
+    .join('') || '?';
+
 const Avatar: React.FC<AvatarProps> = ({
   imageUrl,
   initials,
+  name,
   size = 48,
   showBorder = false,
   borderColor,
@@ -29,9 +46,10 @@ const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
-  const getInitials = (): string => {
-    return initials.substring(0, 2).toUpperCase();
-  };
+
+  const label = name
+    ? initialsFromName(name)
+    : (initials ?? '?').substring(0, 2).toUpperCase();
 
   const fontSize = size * 0.4;
 
@@ -52,11 +70,15 @@ const Avatar: React.FC<AvatarProps> = ({
       {imageUrl ? (
         <Image
           source={{ uri: imageUrl }}
-          style={[styles.image, { width: size, height: size, borderRadius: size / 2 }]}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={imageUrl}
+          transition={100}
         />
       ) : (
         <View style={styles.initialsContainer}>
-          <Text style={[styles.initials, { fontSize }]}>{getInitials()}</Text>
+          <Text style={[styles.initials, { fontSize }]}>{label}</Text>
         </View>
       )}
     </View>
@@ -70,9 +92,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  image: {
-    resizeMode: 'cover',
-  },
   initialsContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -84,4 +103,4 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
 });
 
-export default Avatar;
+export default React.memo(Avatar);

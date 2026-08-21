@@ -1,10 +1,10 @@
 -- ============================================================
--- DRAGON — PHASE 2b: GAMIFICATION (streaks, XP, achievements)
+-- DRAGON. PHASE 2b: GAMIFICATION (streaks, XP, achievements)
 -- ============================================================
 -- One SECURITY DEFINER RPC returns every stat the app needs;
 -- levels + badge definitions live in app code (single source:
 -- mobile/src/utils/gamification.ts). Streaks are WEEK-based
--- (consecutive calendar weeks with >= 1 completed workout) —
+-- (consecutive calendar weeks with >= 1 completed workout) -
 -- day streaks are wrong for training plans with rest days.
 --
 -- XP formula (keep in sync with the app's display copy):

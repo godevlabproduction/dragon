@@ -8,6 +8,7 @@ import { supabase } from '../services/supabase';
 import { WeeklyPlanWithDays } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { startOfWeek, addWeeks } from 'date-fns';
+import { localDateString } from '../utils/formatters';
 
 /**
  * @param weekOffset 0 = current week, negative = past weeks, positive = future weeks.
@@ -15,7 +16,9 @@ import { startOfWeek, addWeeks } from 'date-fns';
  */
 export const useWeeklyPlan = (weekOffset: number = 0) => {
   const { user } = useAuthContext();
-  const [weeklyPlan, setWeeklyPlan] = useState<WeeklyPlanWithDays | null>(null);
+  /** Every program currently assigned for the target week · a client can
+   * have several concurrent plans now. */
+  const [weeklyPlans, setWeeklyPlans] = useState<WeeklyPlanWithDays[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,11 +41,12 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
       const targetDate = addWeeks(today, weekOffset);
       const weekStart = startOfWeek(targetDate, { weekStartsOn: 1 }); // Monday
 
-      // Fetch weekly plan for the target week
+      // Fetch every weekly plan for the target week (one per assigned program)
       const { data, error: fetchError } = await supabase
         .from('weekly_plans')
         .select(`
           *,
+          program:programs (name),
           workout_days (
             *,
             workout:workouts (
@@ -55,17 +59,14 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
           )
         `)
         .eq('user_id', user.id)
-        .eq('start_date', weekStart.toISOString().split('T')[0])
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .single();
+        .eq('start_date', localDateString(weekStart))
+        .order('created_at', { ascending: false });
 
-      if (fetchError && fetchError.code !== 'PGRST116') {
-        // PGRST116 = not found
+      if (fetchError) {
         throw fetchError;
       }
 
-      setWeeklyPlan(data || null);
+      setWeeklyPlans(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching weekly plan:', err);
       setError(err.message);
@@ -75,7 +76,11 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
   };
 
   return {
-    weeklyPlan,
+    /** First assigned plan · kept for callers (e.g. the home workout card)
+     * that only ever show a single "today's workout" regardless of how
+     * many programs are running. */
+    weeklyPlan: weeklyPlans[0] ?? null,
+    weeklyPlans,
     loading,
     error,
     refetch: fetchWeeklyPlan,

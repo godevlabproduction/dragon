@@ -1,13 +1,15 @@
 /**
- * GroupManageScreen (trainer) — add/remove group members from the client list.
+ * GroupManageScreen (trainer) · add/remove group members from the client list.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { ArrowLeft, Plus, Minus } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary, SearchBar } from '../../components/ui';
+import { ArrowLeft, Plus, Minus, Users } from 'lucide-react-native';
+import { ScreenContainer, ScreenErrorBoundary, SearchBar, SkeletonRows } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
+import { useToast } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { useGroups } from '../../hooks/useFeed';
 import { PublicProfile } from '../../types/social';
@@ -27,6 +29,7 @@ const GroupManageContent: React.FC = () => {
   const [memberIds, setMemberIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
+  const toast = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -43,9 +46,11 @@ const GroupManageContent: React.FC = () => {
       console.log('👥 Group manage loaded:', clientRows?.length, 'clients,', members.length, 'members');
     } catch (err) {
       console.error('❌ Error loading group manage:', err);
+      toast.error('Вчитувањето не успеа. Обидете се повторно.');
     } finally {
       setLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId]);
 
   useEffect(() => {
@@ -70,6 +75,7 @@ const GroupManageContent: React.FC = () => {
         isMember ? next.add(clientId) : next.delete(clientId);
         return next;
       });
+      toast.error('Промената не успеа. Обидете се повторно.');
     }
   };
 
@@ -80,7 +86,7 @@ const GroupManageContent: React.FC = () => {
     : clients;
 
   return (
-    <ScreenContainer loading={loading} scrollable={false} hasDock={false}>
+    <ScreenContainer scrollable={false} hasDock={false}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ArrowLeft size={22} color={colors.text} />
@@ -108,9 +114,15 @@ const GroupManageContent: React.FC = () => {
           />
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>Нема клиенти.</Text>
-          </View>
+          loading ? (
+            <SkeletonRows count={6} />
+          ) : (
+            <EmptyState
+              iconElement={<Users size={30} color={colors.textMuted} />}
+              title="Нема клиенти"
+              description="Кога ќе имате клиенти ќе можете да ги додавате во групата."
+            />
+          )
         }
         renderItem={({ item }) => {
           const isMember = memberIds.has(item.id);

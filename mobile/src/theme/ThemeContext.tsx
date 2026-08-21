@@ -1,5 +1,5 @@
 /**
- * ThemeContext — resolves the active color palette from the user's chosen mode
+ * ThemeContext · resolves the active color palette from the user's chosen mode
  * (system / light / dark), persists the choice, and exposes it via useTheme().
  *
  * Migration: components call `const { colors } = useTheme()` and build styles

@@ -7,6 +7,7 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, ViewStyle } from 'react-native';
 import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { formatWeekdayShortMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -25,7 +26,7 @@ const DatePill: React.FC<DatePillProps> = ({
 }) => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
-  const dayName = date.toLocaleDateString('mk-MK', { weekday: 'short' });
+  const dayName = formatWeekdayShortMK(date);
   const dateNumber = date.getDate();
 
   return (

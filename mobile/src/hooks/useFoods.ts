@@ -40,3 +40,36 @@ export const useFoods = () => {
 
   return { results, search, loading };
 };
+
+export interface FoodInput {
+  name_mk: string;
+  category: string;
+  kcal_per_100: number;
+  protein_per_100: number;
+  carbs_per_100: number;
+  fat_per_100: number;
+}
+
+/** Quick-create a one-off ingredient (e.g. from the meal-template builder's
+ * "add as new ingredient" flow) · category defaults to "друго" there since
+ * the trainer isn't asked to classify it. */
+export const createFood = async (
+  input: FoodInput,
+  createdBy: string
+): Promise<{ success: boolean; error?: string; food?: Food }> => {
+  const { data, error } = await supabase
+    .from('foods')
+    .insert({
+      name_mk: input.name_mk.trim(),
+      category: input.category.trim(),
+      kcal_per_100: input.kcal_per_100,
+      protein_per_100: input.protein_per_100,
+      carbs_per_100: input.carbs_per_100,
+      fat_per_100: input.fat_per_100,
+      created_by: createdBy,
+    })
+    .select()
+    .single();
+  if (error) return { success: false, error: error.message };
+  return { success: true, food: data as Food };
+};

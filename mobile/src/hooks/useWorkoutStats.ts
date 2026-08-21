@@ -20,7 +20,7 @@ export interface WorkoutStats {
   pace: string;
   calories: number;
   latestDuration: number;
-  totalWeightKg: number;
+  totalSets: number;
 }
 
 const minutesToPace = (minPerKm: number): string => {
@@ -60,7 +60,7 @@ export const useWorkoutStats = () => {
           pace: '--',
           calories: 0,
           latestDuration: 0,
-          totalWeightKg: 0,
+          totalSets: 0,
         });
         return;
       }
@@ -82,8 +82,8 @@ export const useWorkoutStats = () => {
       const pace = minutesToPace(distanceKm ? totalMinutes / distanceKm : 0);
       const calories = Math.round(totalMinutes * 8.5); // MET approximation
 
-      // Total weight lifted: sum(weight_kg * reps) across all completed sets.
-      let totalWeightKg = 0;
+      // Total completed sets across every logged exercise.
+      let totalSets = 0;
       const logIds = logs.map(log => log.id);
       if (logIds.length) {
         const { data: exerciseLogs, error: exerciseError } = await supabase
@@ -93,14 +93,9 @@ export const useWorkoutStats = () => {
 
         if (exerciseError) throw exerciseError;
 
-        totalWeightKg = (exerciseLogs || []).reduce((sum, row: any) => {
+        totalSets = (exerciseLogs || []).reduce((sum, row: any) => {
           const sets = Array.isArray(row.sets_completed) ? row.sets_completed : [];
-          const rowTotal = sets.reduce((setSum: number, set: any) => {
-            const weight = Number(set?.weight_kg) || 0;
-            const reps = Number(set?.reps) || 0;
-            return setSum + weight * reps;
-          }, 0);
-          return sum + rowTotal;
+          return sum + sets.length;
         }, 0);
       }
 
@@ -112,7 +107,7 @@ export const useWorkoutStats = () => {
         pace,
         calories,
         latestDuration: durations[0] || 0,
-        totalWeightKg: Math.round(totalWeightKg),
+        totalSets,
       });
     } catch (err: any) {
       setError(err.message || 'Неуспешно вчитување на статистика');

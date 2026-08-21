@@ -1,5 +1,5 @@
 /**
- * SignUpScreen — passwordless
+ * SignUpScreen · passwordless
  *
  * Name + username + email; a 6-digit code is emailed and verified on the
  * OTP screen. The profile row is created after verification (RLS-safe).

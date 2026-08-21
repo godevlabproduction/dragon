@@ -1,11 +1,8 @@
 /**
  * useMeasurements Hook
  *
- * Body measurements (cm) trend tracking — mirrors useProgress's shape but
- * ascending by date so it feeds TrendLineChart directly. Writes are
- * premium-gated by RLS on `body_measurements` (error code 42501 for free
- * users); the `code` on the addMeasurement result lets callers show an
- * upgrade prompt instead of a raw Postgres error.
+ * Body measurements (cm) trend tracking · mirrors useProgress's shape but
+ * ascending by date so it feeds TrendLineChart directly.
  */
 
 import { useCallback, useEffect, useState } from 'react';

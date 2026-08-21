@@ -10,5 +10,6 @@ export * from './HighlightCard';
 export * from './SideStat';
 export * from './MetricCard';
 export * from './ScreenErrorBoundary';
+export * from './SkeletonList';
 export * from './ExerciseCard';
 export * from './TrendLineChart';

@@ -6,12 +6,14 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { Inbox } from 'lucide-react-native';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import Button from './Button';
 
 interface EmptyStateProps {
+  /** @deprecated legacy emoji · prefer iconElement (lucide). */
   icon?: string;
   /** Optional custom icon element (e.g. a lucide-react-native icon) rendered instead of the emoji `icon`. */
   iconElement?: React.ReactNode;
@@ -23,7 +25,7 @@ interface EmptyStateProps {
 }
 
 const EmptyState: React.FC<EmptyStateProps> = ({
-  icon = '📭',
+  icon,
   iconElement,
   title,
   description,
@@ -37,8 +39,12 @@ const EmptyState: React.FC<EmptyStateProps> = ({
     <View style={[styles.container, style]}>
       {iconElement ? (
         <View style={styles.iconElementWrapper}>{iconElement}</View>
-      ) : (
+      ) : icon ? (
         <Text style={styles.icon}>{icon}</Text>
+      ) : (
+        <View style={styles.iconElementWrapper}>
+          <Inbox size={34} color={colors.textMuted} />
+        </View>
       )}
       <Text style={styles.title}>{title}</Text>
       {description && <Text style={styles.description}>{description}</Text>}
@@ -70,7 +76,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   title: {
     fontSize: FONTS.sizes.lg,
-    fontWeight: FONTS.weights.bold as any,
+    fontFamily: FONTS.heading,
     color: c.text,
     textAlign: 'center',
     marginBottom: SPACING.sm,

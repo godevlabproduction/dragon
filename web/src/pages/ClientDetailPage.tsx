@@ -52,6 +52,7 @@ import { useClientAnalytics } from '../lib/analytics';
 import {
   useClientDetail,
   assignProgram,
+  removeClientProgram,
   assignMealPlan,
   unassignMealPlan,
   saveCoachNote,
@@ -59,6 +60,7 @@ import {
   MEASUREMENT_FIELDS,
   type ClientRow,
   type BodyMeasurementRow,
+  type CurrentWeeklyPlan,
 } from '../lib/clients';
 import { PROGRAM_DAYS } from '../lib/programs';
 
@@ -123,6 +125,113 @@ const measurementDelta = (
   return { value: latestVal, delta };
 };
 
+/**
+ * One assigned program's card: day grid, its own coach note (each
+ * concurrently-assigned plan keeps its own note), and a remove action.
+ * Owns its note-editing state locally so several of these can coexist on
+ * the page without a shared "selected plan" concept.
+ */
+const PlanCard = ({
+  plan,
+  busy,
+  onRemove,
+  onSaved,
+}: {
+  plan: CurrentWeeklyPlan;
+  busy: boolean;
+  onRemove: (plan: CurrentWeeklyPlan) => void;
+  onSaved: () => void;
+}) => {
+  const toast = useToast();
+  const [note, setNote] = useState(plan.coach_notes ?? '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setNote(plan.coach_notes ?? '');
+  }, [plan.id, plan.coach_notes]);
+
+  const handleSaveNote = async () => {
+    setSaving(true);
+    const result = await saveCoachNote(plan.id, note);
+    setSaving(false);
+    if (result.success) {
+      toast.success('Забелешката е зачувана.');
+      onSaved();
+    } else {
+      toast.error(result.error ?? 'Не успеа зачувувањето на забелешката.');
+    }
+  };
+
+  return (
+    <div
+      className="u-col u-gap-md"
+      style={{ padding: 14, borderRadius: 12, border: '1px solid var(--color-border)' }}
+    >
+      <div className="u-row u-between u-wrap u-gap-md" style={{ alignItems: 'center' }}>
+        <div className="u-row u-gap-sm" style={{ alignItems: 'center' }}>
+          <ClipboardList size={18} style={{ color: 'var(--color-primary)' }} />
+          <span style={{ fontWeight: 600 }}>{plan.program?.name ?? 'Програма'}</span>
+        </div>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRemove(plan)}>
+          {busy ? 'Се отстранува…' : 'Отстрани'}
+        </Button>
+      </div>
+
+      <div className="u-row u-wrap u-gap-sm">
+        {PROGRAM_DAYS.map(({ day, full, short }) => {
+          const dayRow = plan.workout_days?.find((d) => d.day_number === day);
+          const workoutName = dayRow?.workout?.name ?? null;
+          return (
+            <div
+              key={day}
+              className="u-col u-gap-xs"
+              title={full}
+              style={{
+                flex: '1 1 90px',
+                minWidth: 90,
+                padding: '10px 8px',
+                borderRadius: 10,
+                border: '1px solid var(--color-border)',
+                background: workoutName ? 'var(--color-primary-soft)' : 'var(--color-surface)',
+                alignItems: 'center',
+                textAlign: 'center',
+              }}
+            >
+              <span className="u-muted" style={{ fontSize: 12, fontWeight: 600 }}>
+                {short}
+              </span>
+              <span style={{ fontSize: 13, fontWeight: workoutName ? 600 : 400 }}>
+                {workoutName ?? 'Одмор'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="field">
+        <label className="field__label">Забелешка за неделата</label>
+        <textarea
+          className="input"
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Внеси забелешка за клиентот…"
+        />
+        <div className="u-row" style={{ marginTop: 8 }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleSaveNote}
+            disabled={saving || note === (plan.coach_notes ?? '')}
+          >
+            {saving ? 'Се зачувува…' : 'Зачувај забелешка'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const ClientDetailPage = () => {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -133,7 +242,7 @@ const ClientDetailPage = () => {
   const { analytics, loading: analyticsLoading } = useClientAnalytics(id);
   const {
     profile,
-    currentPlan,
+    currentPlans,
     programs,
     mealPlans,
     mealAssignment,
@@ -149,7 +258,6 @@ const ClientDetailPage = () => {
   const toast = useToast();
   const [selectedProgram, setSelectedProgram] = useState('');
   const [selectedMeal, setSelectedMeal] = useState('');
-  const [note, setNote] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
@@ -162,11 +270,6 @@ const ClientDetailPage = () => {
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   /** Selected date (YYYY-MM-DD) in the nutrition log strip. */
   const [selectedNutritionDate, setSelectedNutritionDate] = useState<string | null>(null);
-
-  // Keep the note textarea in sync when the plan (re)loads.
-  useEffect(() => {
-    setNote(currentPlan?.coach_notes ?? '');
-  }, [currentPlan?.id, currentPlan?.coach_notes]);
 
   // Default the nutrition log selection to the most recent day with entries
   // (falling back to today), keeping the current pick if it's still in range.
@@ -213,11 +316,11 @@ const ClientDetailPage = () => {
 
   /* -------------------------- actions -------------------------- */
 
-  const doAssignProgram = async () => {
+  const handleAssignProgram = async () => {
     if (!selectedProgram || !coachId) return;
     setBusy('program');
     setActionError(null);
-    const result = await assignProgram(id, selectedProgram, coachId, currentPlan?.id);
+    const result = await assignProgram(id, selectedProgram, coachId);
     setBusy(null);
     if (result.success) {
       setSelectedProgram('');
@@ -227,31 +330,24 @@ const ClientDetailPage = () => {
     }
   };
 
-  const handleAssignProgram = () => {
-    if (!selectedProgram || !coachId) return;
-    if (currentPlan) {
-      setConfirmState({
-        message: 'Клиентот веќе има план за оваа недела. Замени го?',
-        confirmLabel: 'Замени',
-        danger: false,
-        onConfirm: () => void doAssignProgram(),
-      });
-      return;
-    }
-    void doAssignProgram();
+  const handleRemoveProgram = (plan: CurrentWeeklyPlan) => {
+    setConfirmState({
+      message: `Отстрани ја програмата „${plan.program?.name ?? 'Програма'}“ од клиентот?`,
+      confirmLabel: 'Отстрани',
+      danger: true,
+      onConfirm: () => void doRemoveProgram(plan),
+    });
   };
 
-  const handleSaveNote = async () => {
-    if (!currentPlan) return;
-    setBusy('note');
-    setActionError(null);
-    const result = await saveCoachNote(currentPlan.id, note);
+  const doRemoveProgram = async (plan: CurrentWeeklyPlan) => {
+    if (!plan.program_id) return;
+    setBusy(`remove-${plan.id}`);
+    const result = await removeClientProgram(id, plan.program_id);
     setBusy(null);
     if (result.success) {
-      toast.success('Забелешката е зачувана.');
       await refetch();
     } else {
-      setActionError(result.error ?? 'Не успеа зачувувањето на забелешката.');
+      toast.error(result.error ?? 'Не успеа отстранувањето.');
     }
   };
 
@@ -551,58 +647,28 @@ const ClientDetailPage = () => {
         </Card>
       </section>
 
-      {/* Program */}
-      <Card title="Програма за оваа недела">
+      {/* Programs · a client can have several assigned at once */}
+      <Card title="Програми">
         <div className="u-col u-gap-lg">
-          <div className="u-row u-between u-wrap u-gap-md" style={{ alignItems: 'center' }}>
-            <div className="u-row u-gap-sm" style={{ alignItems: 'center' }}>
-              <ClipboardList size={18} style={{ color: 'var(--color-primary)' }} />
-              {currentPlan ? (
-                <span style={{ fontWeight: 600 }}>{currentPlan.program?.name ?? 'Програма'}</span>
-              ) : (
-                <span className="u-muted">Нема доделена програма</span>
-              )}
-            </div>
-          </div>
-
-          {currentPlan && (
-            <div className="u-row u-wrap u-gap-sm">
-              {PROGRAM_DAYS.map(({ day, full, short }) => {
-                const dayRow = currentPlan.workout_days?.find((d) => d.day_number === day);
-                const workoutName = dayRow?.workout?.name ?? null;
-                return (
-                  <div
-                    key={day}
-                    className="u-col u-gap-xs"
-                    title={full}
-                    style={{
-                      flex: '1 1 90px',
-                      minWidth: 90,
-                      padding: '10px 8px',
-                      borderRadius: 10,
-                      border: '1px solid var(--color-border)',
-                      background: workoutName ? 'var(--color-primary-soft)' : 'var(--color-surface)',
-                      alignItems: 'center',
-                      textAlign: 'center',
-                    }}
-                  >
-                    <span className="u-muted" style={{ fontSize: 12, fontWeight: 600 }}>
-                      {short}
-                    </span>
-                    <span style={{ fontSize: 13, fontWeight: workoutName ? 600 : 400 }}>
-                      {workoutName ?? 'Одмор'}
-                    </span>
-                  </div>
-                );
-              })}
+          {currentPlans.length === 0 ? (
+            <span className="u-muted">Нема доделена програма</span>
+          ) : (
+            <div className="u-col u-gap-md">
+              {currentPlans.map((plan) => (
+                <PlanCard
+                  key={plan.id}
+                  plan={plan}
+                  busy={busy === `remove-${plan.id}`}
+                  onRemove={handleRemoveProgram}
+                  onSaved={refetch}
+                />
+              ))}
             </div>
           )}
 
           <div className="u-row u-wrap u-gap-sm" style={{ alignItems: 'flex-end' }}>
             <div className="field u-grow" style={{ minWidth: 220 }}>
-              <label className="field__label">
-                {currentPlan ? 'Замени со програма' : 'Додели програма'}
-              </label>
+              <label className="field__label">Додели уште една програма</label>
               <select
                 className="input"
                 value={selectedProgram}
@@ -617,32 +683,9 @@ const ClientDetailPage = () => {
               </select>
             </div>
             <Button onClick={handleAssignProgram} disabled={!selectedProgram || busy === 'program'}>
-              {busy === 'program' ? 'Се доделува…' : currentPlan ? 'Замени' : 'Додели'}
+              {busy === 'program' ? 'Се доделува…' : 'Додели'}
             </Button>
           </div>
-
-          {currentPlan && (
-            <div className="field">
-              <label className="field__label">Забелешка за неделата</label>
-              <textarea
-                className="input"
-                rows={3}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Внеси забелешка за клиентот…"
-              />
-              <div className="u-row" style={{ marginTop: 8 }}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleSaveNote}
-                  disabled={busy === 'note' || note === (currentPlan.coach_notes ?? '')}
-                >
-                  {busy === 'note' ? 'Се зачувува…' : 'Зачувај забелешка'}
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
       </Card>
 

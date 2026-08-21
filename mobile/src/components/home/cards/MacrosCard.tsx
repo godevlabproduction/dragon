@@ -1,5 +1,5 @@
 /**
- * MacrosCard ('macros') — today's protein / carbs / fat vs their daily goals,
+ * MacrosCard ('macros') · today's protein / carbs / fat vs their daily goals,
  * as three compact bars (П/Ј/М). Taps through to the Nutrition diary.
  */
 
@@ -8,6 +8,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { PieChart } from 'lucide-react-native';
 import { useNutrition } from '../../../hooks/useNutrition';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { useAuthContext } from '../../../contexts/AuthContext';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -16,9 +17,12 @@ import type { AppColors } from '../../../theme/palettes';
 export const MacrosCard: React.FC = () => {
   const navigation = useNavigation<any>();
   const { profile } = useAuthContext();
-  const { totals } = useNutrition();
+  const { totals, refetch } = useNutrition();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // Meals logged on the Nutrition tab must show up as soon as Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const rows = [
     { key: 'protein', short: 'П', current: totals.protein, goal: profile?.daily_protein_goal ?? null },

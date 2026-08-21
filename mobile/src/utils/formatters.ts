@@ -52,8 +52,44 @@ export const formatRelativeTime = (date: string | Date): string => {
 };
 
 /**
- * Format weight (e.g., "85.5 kg")
+ * Format weight in Macedonian · comma decimal + "кг" (U39). The single
+ * app-wide weight formatter; do not re-implement per screen.
  */
+export const formatKgMK = (kg: number): string => {
+  const rounded = Math.round(kg * 10) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
+  return `${text} кг`;
+};
+
+/** Short Macedonian date, e.g. "15 јан" (U39). */
+export const formatDateShortMK = (date: string | Date): string => {
+  const d = typeof date === 'string' ? parseISO(date) : date;
+  return format(d, 'd MMM', { locale: mk });
+};
+
+/**
+ * Macedonian number formatting WITHOUT Intl. Hermes' `toLocaleString('mk-MK')`
+ * depends on the device's ICU data · on Android builds without the mk locale
+ * it silently falls back to en-US shapes. This is deterministic everywhere:
+ * "." thousands grouping, "," decimal (e.g. 1.234,5). `maxFractionDigits`
+ * mirrors toLocaleString's default (up to 3, trailing zeros trimmed).
+ */
+export const formatNumberMK = (n: number, maxFractionDigits: number = 3): string => {
+  if (!Number.isFinite(n)) return String(n);
+  const fixed = Math.abs(n).toFixed(maxFractionDigits);
+  const [intPart, fracPart = ''] = fixed.split('.');
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const frac = fracPart.replace(/0+$/, '');
+  return `${n < 0 ? '-' : ''}${grouped}${frac ? `,${frac}` : ''}`;
+};
+
+/** Short Macedonian weekday, e.g. "пон." (date-fns mk · no device ICU). */
+export const formatWeekdayShortMK = (date: string | Date): string => {
+  const d = typeof date === 'string' ? parseISO(date) : date;
+  return format(d, 'EEE', { locale: mk });
+};
+
+/** @deprecated Latin output · use formatKgMK. */
 export const formatWeight = (kg: number): string => {
   return `${kg.toFixed(1)} kg`;
 };
@@ -69,7 +105,7 @@ export const formatBMI = (bmi: number): string => {
  * Format measurement (e.g., "92 cm")
  */
 export const formatMeasurement = (cm: number): string => {
-  return `${cm.toFixed(0)} cm`;
+  return `${cm.toFixed(0)} см`;
 };
 
 /**
@@ -155,7 +191,7 @@ export const capitalize = (text: string): string => {
 /**
  * Format a Date as YYYY-MM-DD using LOCAL date parts (not UTC).
  * Use this instead of `date.toISOString().split('T')[0]` for any
- * "today" computation — toISOString is UTC-based and produces the
+ * "today" computation · toISOString is UTC-based and produces the
  * wrong calendar day for users east of UTC after local midnight
  * (e.g. Macedonia, UTC+2, between 00:00–02:00 local).
  */

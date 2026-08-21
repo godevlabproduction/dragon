@@ -14,17 +14,55 @@ export interface AuthError {
   code?: string;
 }
 
+// App Store / Play Store review account: this single email signs in with a
+// fixed 6-digit code instead of a real emailed OTP, since reviewers have no
+// way to receive mail. Same UI (email → 6-digit field). The code itself is
+// NOT stored here — only the identifying email, which isn't a secret — the
+// `review-login` edge function holds REVIEW_CODE as a project secret and
+// checks it server-side, so nothing guessable ships in the app bundle, and
+// the code can be rotated any time without a new build.
+const REVIEW_EMAIL = 'godevlabagency@gmail.com';
+const isReviewEmail = (email: string) => email.trim().toLowerCase() === REVIEW_EMAIL;
+
+const verifyReviewLogin = async (
+  email: string,
+  token: string
+): Promise<{ success: boolean; userId?: string; error?: AuthError }> => {
+  try {
+    const { data, error } = await supabase.functions.invoke('review-login', {
+      body: { email: email.trim().toLowerCase(), token: token.trim() },
+    });
+    if (error || !data?.access_token || !data?.refresh_token) {
+      return { success: false, error: { message: 'Verification failed' } };
+    }
+    const { error: sessionError } = await supabase.auth.setSession({
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+    });
+    if (sessionError) {
+      return { success: false, error: { message: sessionError.message } };
+    }
+    return { success: true, userId: data.user_id };
+  } catch (error: any) {
+    return { success: false, error: { message: error.message || 'Verification failed' } };
+  }
+};
+
 /**
  * Send a 6-digit OTP code to the user's email (passwordless auth).
  * - Sign-up flow: allowCreate=true + username/fullName stored in user metadata
  *   so the profile can be created after verification.
- * - Login flow: allowCreate=false — unknown emails get a friendly error
+ * - Login flow: allowCreate=false · unknown emails get a friendly error
  *   instead of silently creating an account without a username.
  */
 export const sendOtp = async (
   email: string,
   opts: { allowCreate: boolean; username?: string; fullName?: string }
 ): Promise<{ success: boolean; error?: AuthError }> => {
+  if (isReviewEmail(email)) {
+    // No real code to send · the review account verifies server-side.
+    return { success: true };
+  }
   try {
     const { error } = await supabase.auth.signInWithOtp({
       email,
@@ -60,6 +98,9 @@ export const verifyOtp = async (
   email: string,
   token: string
 ): Promise<{ success: boolean; userId?: string; error?: AuthError }> => {
+  if (isReviewEmail(email)) {
+    return verifyReviewLogin(email, token);
+  }
   try {
     const { data, error } = await supabase.auth.verifyOtp({ email, token, type: 'email' });
 
@@ -239,12 +280,21 @@ export const ensureProfile = async (
       email,
       username,
       full_name: fullName,
-      subscription_tier: 'free',
-      subscription_status: 'trial',
+      subscription_tier: 'premium',
+      subscription_status: 'active',
       is_trainer: false,
     });
 
     if (insertError) {
+      // 23505 = unique violation. On a fresh sign-up the auth listener's
+      // self-heal and this call race to insert the SAME id; whichever loses
+      // hits a duplicate. The row exists either way, so that is success, not
+      // an error · otherwise verifyOtp would pop a false "Грешка" alert while
+      // the user is actually already signed in.
+      if ((insertError as any).code === '23505') {
+        console.log('✅ Profile already created (concurrent insert) for user:', userId);
+        return { success: true };
+      }
       throw insertError;
     }
 

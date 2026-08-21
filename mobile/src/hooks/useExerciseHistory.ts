@@ -7,7 +7,7 @@
  *
  * Numerics note: supabase-js can return Postgres NUMERIC columns as strings
  * in RPC results, so every numeric field is coerced with Number() when
- * mapping rows — the raw RPC row shape is treated as untyped.
+ * mapping rows · the raw RPC row shape is treated as untyped.
  */
 
 import { useCallback, useEffect, useState } from 'react';

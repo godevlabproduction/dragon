@@ -64,6 +64,7 @@ const Input: React.FC<InputProps> = ({
 
   const inputContainerStyle: StyleProp<ViewStyle> = [
     styles.inputContainer,
+    textInputProps.multiline ? styles.inputContainerMultiline : undefined,
     isFocused ? styles.inputContainerFocused : undefined,
     error ? styles.inputContainerError : undefined,
   ];
@@ -72,6 +73,15 @@ const Input: React.FC<InputProps> = ({
     styles.input,
     leftIcon ? styles.inputWithIcon : undefined,
     actualRightIcon ? styles.inputWithRightIcon : undefined,
+    // Multiline TextInputs default to bottom/center-anchored content on
+    // Android (no top alignment), so long text renders scrolled past its
+    // start — cuts the opening lines off instead of the end.
+    textInputProps.multiline
+      ? ({
+          textAlignVertical: 'top' as const,
+          minHeight: 22 * (textInputProps.numberOfLines ?? 3) + SPACING.sm * 2,
+        } as StyleProp<ViewStyle>)
+      : undefined,
     ...(Platform.OS === 'web' ? [{ outlineStyle: 'none' as any }] : []),
   ];
 
@@ -125,6 +135,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   inputContainerFocused: {
     borderBottomColor: c.primary,
+  },
+  inputContainerMultiline: {
+    alignItems: 'flex-start',
   },
   inputContainerError: {
     borderBottomColor: c.error,

@@ -91,6 +91,8 @@ const TrainerNavigator: React.FC = () => {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
+        lazy: true,
+        freezeOnBlur: true,
       }}
       sceneContainerStyle={{ backgroundColor: colors.background }}
     >
@@ -123,9 +125,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderRadius: 9999,
   },
   segmentActive: {
-    backgroundColor: 'rgba(56,189,248,0.18)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.40)',
+    borderColor: c.primaryTintBorder,
   },
   segmentText: {
     fontFamily: FONTS.bodyBold,

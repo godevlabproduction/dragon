@@ -10,28 +10,23 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
+  FlatList,
   TouchableOpacity,
   Dimensions,
   Alert,
   ActivityIndicator,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
+  RefreshControl,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useNavigation } from '@react-navigation/native';
 import { LineChart } from 'react-native-chart-kit';
-import { Dumbbell, Weight, TrendingDown, TrendingUp, ImagePlus, Trophy, Flame, ChevronRight, Share2 } from 'lucide-react-native';
-import { parseISO, format, subMonths } from 'date-fns';
-import { mk } from 'date-fns/locale';
+import { Dumbbell, ListChecks, TrendingDown, TrendingUp, ImagePlus, Trophy, Flame, ChevronRight, Share2, History } from 'lucide-react-native';
+import { parseISO, subMonths } from 'date-fns';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
-import { GlassSheet } from '../../components/ui/Glass';
-import { Button, Input, ErrorMessage } from '../../components/common';
+import { Skeleton } from '../../components/common';
 import { MeasurementsCard } from '../../components/progress/MeasurementsCard';
-import { ShareSheet } from '../../components/social/ShareSheet';
 import { ShareCard } from '../../types/cards';
-import { useSubscriptionContext } from '../../contexts/SubscriptionContext';
+import { useAuthContext } from '../../contexts/AuthContext';
 import { useGamification } from '../../hooks/useGamification';
 import { levelForXp } from '../../utils/gamification';
 import { useProgress } from '../../hooks/useProgress';
@@ -39,55 +34,31 @@ import { useWorkoutStats } from '../../hooks/useWorkoutStats';
 import { useProgressPhotos } from '../../hooks/useProgressPhotos';
 import { usePrs } from '../../hooks/useExerciseHistory';
 import type { PrRecord } from '../../types/database';
-import { FONTS, SPACING, BORDER_RADIUS, PHOTO_TYPE_LABELS_MK } from '../../utils/constants';
-import { formatDateMK } from '../../utils/formatters';
+import { FONTS, SPACING, PHOTO_TYPE_LABELS_MK, DAYS_OF_WEEK_MK } from '../../utils/constants';
+import { formatDateMK, formatKgMK, formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
-type RangeKey = '1M' | '3M' | '6M' | 'ALL';
-
-const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
-  { key: '1M', label: '1М' },
-  { key: '3M', label: '3М' },
-  { key: '6M', label: '6М' },
-  { key: 'ALL', label: 'СЀ' },
-];
-
-const formatWeightMK = (kg: number): string => `${kg.toFixed(1).replace('.', ',')} кг`;
-
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const CHART_WIDTH = SCREEN_WIDTH - 40 - 32; // screen padding + card padding
-
-const makeChartConfig = (c: AppColors) => ({
-  backgroundColor: 'transparent',
-  backgroundGradientFrom: c.surface,
-  backgroundGradientTo: c.surface,
-  backgroundGradientFromOpacity: 0,
-  backgroundGradientToOpacity: 0,
-  decimalPlaces: 1,
-  color: (opacity = 1) => `rgba(56, 189, 248, ${opacity})`,
-  labelColor: (opacity = 1) => `rgba(163, 174, 189, ${opacity})`,
-  propsForDots: { r: '0' },
-  propsForBackgroundLines: {
-    stroke: c.surface,
-    strokeDasharray: '',
-  },
-});
+const CHART_WIDTH = Dimensions.get('window').width - SPACING.lg * 2 - SPACING.md * 2;
 
 const ProgressContent: React.FC = () => {
+  const navigation = useNavigation<any>();
   const { colors } = useTheme();
-  const styles = React.useMemo(() => makeStyles(colors), [colors]);
-  const chartConfig = React.useMemo(() => makeChartConfig(colors), [colors]);
-  const navigation = useNavigation();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { stats: gamification } = useGamification();
-  const { isPremium } = useSubscriptionContext();
-  const { entries, latestEntry, loading, error, addEntry, refetch } = useProgress();
+  const { profile } = useAuthContext();
+  const { entries, latestEntry, loading, error, refetch } = useProgress();
   const {
     stats,
     loading: statsLoading,
     error: statsError,
     refetch: refetchStats,
   } = useWorkoutStats();
+  const [refreshing, setRefreshing] = React.useState(false);
+  const handlePullRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try { await Promise.all([refetch(), refetchStats()]); } finally { setRefreshing(false); }
+  }, [refetch, refetchStats]);
   const {
     photos,
     loading: photosLoading,
@@ -95,36 +66,38 @@ const ProgressContent: React.FC = () => {
     addPhoto,
   } = useProgressPhotos();
   const { prs, loading: prsLoading } = usePrs();
-
   const [addingPhoto, setAddingPhoto] = useState(false);
-  const [weightModalVisible, setWeightModalVisible] = useState(false);
-  const [weightInput, setWeightInput] = useState('');
-  const [weightFormError, setWeightFormError] = useState<string | null>(null);
-  const [savingWeight, setSavingWeight] = useState(false);
-  const [selectedRange, setSelectedRange] = useState<RangeKey>('3M');
-  const [selectedPoint, setSelectedPoint] = useState<{ weight: number; date: string } | null>(null);
-  const [weightShareCard, setWeightShareCard] = useState<ShareCard | null>(null);
-  const [weightShareVisible, setWeightShareVisible] = useState(false);
-  const [prShareCard, setPrShareCard] = useState<ShareCard | null>(null);
-  const [prShareVisible, setPrShareVisible] = useState(false);
 
-  const combinedLoading = loading || statsLoading;
+  const combinedLoading = (loading && entries.length === 0) || (statsLoading && !stats);
   const combinedError = error || statsError || null;
-
   const handleRetry = () => {
     refetch();
     refetchStats();
   };
 
-  // entries are ordered newest-first; filter by the selected time range
+  const chartConfig = useMemo(
+    () => ({
+      backgroundGradientFrom: 'transparent',
+      backgroundGradientFromOpacity: 0,
+      backgroundGradientTo: 'transparent',
+      backgroundGradientToOpacity: 0,
+      decimalPlaces: 1,
+      color: (opacity = 1) => `rgba(56, 189, 248, ${opacity})`,
+      labelColor: () => colors.textMuted,
+      propsForDots: { r: '4', strokeWidth: '2', stroke: colors.primary },
+      propsForBackgroundLines: { stroke: colors.border },
+    }),
+    [colors]
+  );
+
+
+  // Compact preview only shows the last 3 months · the full range selector
+  // lives in WeightDetailScreen now.
   const rangeEntries = useMemo(() => {
     const validEntries = entries.filter(entry => typeof entry.weight_kg === 'number');
-    if (selectedRange === 'ALL') return validEntries;
-
-    const months = selectedRange === '1M' ? 1 : selectedRange === '3M' ? 3 : 6;
-    const cutoff = subMonths(new Date(), months);
+    const cutoff = subMonths(new Date(), 3);
     return validEntries.filter(entry => parseISO(entry.date) >= cutoff);
-  }, [entries, selectedRange]);
+  }, [entries]);
 
   const chartEntries = useMemo(() => {
     // chart needs oldest-first
@@ -138,50 +111,6 @@ const ProgressContent: React.FC = () => {
     return rangeEntries[0].weight_kg - rangeEntries[rangeEntries.length - 1].weight_kg;
   }, [rangeEntries]);
 
-  const handleSelectRange = (key: RangeKey) => {
-    setSelectedRange(key);
-    setSelectedPoint(null);
-  };
-
-  const handleDataPointClick = (data: { index: number; value: number }) => {
-    const entry = chartEntries[data.index];
-    if (!entry) return;
-    setSelectedPoint({ weight: data.value, date: entry.date });
-  };
-
-  const handleOpenWeightModal = () => {
-    setWeightInput('');
-    setWeightFormError(null);
-    setWeightModalVisible(true);
-  };
-
-  const handleCloseWeightModal = () => {
-    setWeightModalVisible(false);
-    setWeightInput('');
-    setWeightFormError(null);
-  };
-
-  const handleSaveWeight = async () => {
-    const normalized = weightInput.trim().replace(',', '.');
-    const weightNumber = Number(normalized);
-
-    if (!normalized || !Number.isFinite(weightNumber) || weightNumber <= 0) {
-      setWeightFormError('Внесете важечка тежина.');
-      return;
-    }
-
-    setWeightFormError(null);
-    setSavingWeight(true);
-    const result = await addEntry(weightNumber);
-    setSavingWeight(false);
-
-    if (result.success) {
-      handleCloseWeightModal();
-    } else {
-      setWeightFormError(result.error ?? 'Неуспешно зачувување.');
-    }
-  };
-
   const handleShareWeight = () => {
     if (!latestEntry || entries.length === 0) return;
     const latestW = latestEntry.weight_kg;
@@ -193,8 +122,7 @@ const ProgressContent: React.FC = () => {
       delta_kg: entries.length > 1 ? Number((latestW - firstW).toFixed(1)) : null,
       period_label: 'од почеток',
     };
-    setWeightShareCard(card);
-    setWeightShareVisible(true);
+    navigation.navigate('ShareCard', { card });
   };
 
   const sortedPrs = useMemo(
@@ -215,21 +143,10 @@ const ProgressContent: React.FC = () => {
       date: pr.achieved_at,
       prev_weight_kg: null,
     };
-    setPrShareCard(card);
-    setPrShareVisible(true);
+    navigation.navigate('ShareCard', { card });
   };
 
   const handleAddPhoto = async () => {
-    if (!isPremium) {
-      // progress_photos INSERT is gated by a premium-only RLS policy — show a
-      // friendly prompt instead of surfacing the raw Postgres error.
-      Alert.alert('Премиум функција', 'Фотографиите за напредок се достапни со Premium.', [
-        { text: 'Откажи', style: 'cancel' },
-        { text: 'Види понуда', onPress: () => navigation.navigate('Upgrade' as never) },
-      ]);
-      return;
-    }
-
     setAddingPhoto(true);
     const result = await addPhoto('front');
     setAddingPhoto(false);
@@ -238,8 +155,45 @@ const ProgressContent: React.FC = () => {
     }
   };
 
+  const renderPhotoItem = React.useCallback(
+    ({ item: photo }: { item: (typeof photos)[number] }) => (
+      <View style={styles.photoCard}>
+        <Image source={{ uri: photo.photo_url }} style={styles.photoImage} recyclingKey={photo.id} />
+        <View style={styles.photoOverlay} />
+        <View style={styles.photoLabelWrap}>
+          <Text style={styles.photoLabel}>
+            {PHOTO_TYPE_LABELS_MK[photo.photo_type] || photo.photo_type}
+          </Text>
+          <Text style={styles.photoDate}>{formatDateMK(photo.taken_at)}</Text>
+        </View>
+      </View>
+    ),
+    [styles]
+  );
+
+  // Initial load mirrors the real layout (header, bento, chart, PR card)
+  // with skeleton blocks instead of a full-screen spinner.
+  if (combinedLoading && !combinedError) {
+    return (
+      <ScreenContainer withHeader>
+        <View style={styles.headerSection}>
+          <Skeleton width={170} height={30} />
+          <Skeleton width={230} height={13} style={{ marginTop: SPACING.sm }} />
+        </View>
+        <View style={styles.bentoGrid}>
+          <Skeleton height={110} radius={12} style={{ flex: 1, marginRight: 12 }} />
+          <Skeleton height={110} radius={12} style={{ flex: 1, marginRight: 12 }} />
+        </View>
+        <Skeleton height={280} radius={12} style={{ marginBottom: SPACING.md }} />
+        <Skeleton height={150} radius={12} style={{ marginBottom: SPACING.md }} />
+      </ScreenContainer>
+    );
+  }
+
   return (
-    <ScreenContainer loading={combinedLoading} error={combinedError} onRetry={handleRetry} withHeader>
+    <ScreenContainer error={combinedError} onRetry={handleRetry} withHeader
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handlePullRefresh} tintColor={colors.primary} />}
+    >
       <View style={styles.headerSection}>
         <Text style={styles.title}>Напредок</Text>
         <Text style={styles.subtitle}>Следи ја својата трансформација низ времето.</Text>
@@ -249,14 +203,28 @@ const ProgressContent: React.FC = () => {
         <View style={styles.bentoCard}>
           <Dumbbell size={22} color={colors.primary} />
           <Text style={styles.bentoLabel}>ВКУПНО ТРЕНИНЗИ</Text>
-          <Text style={styles.bentoValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{(stats?.sessions ?? 0).toLocaleString('mk-MK')}</Text>
+          <Text style={styles.bentoValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{formatNumberMK(stats?.sessions ?? 0)}</Text>
         </View>
         <View style={styles.bentoCard}>
-          <Weight size={22} color={colors.primary} />
-          <Text style={styles.bentoLabel}>ПОДИГНАТИ КГ</Text>
-          <Text style={styles.bentoValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{(stats?.totalWeightKg ?? 0).toLocaleString('mk-MK')}</Text>
+          <ListChecks size={22} color={colors.primary} />
+          <Text style={styles.bentoLabel}>ЗАВРШЕНИ СЕТОВИ</Text>
+          <Text style={styles.bentoValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.55}>{formatNumberMK(stats?.totalSets ?? 0)}</Text>
         </View>
       </View>
+
+      <TouchableOpacity
+        style={styles.historyRow}
+        activeOpacity={0.85}
+        onPress={() => (navigation as any).navigate('WorkoutHistory')}
+        accessibilityRole="button"
+        accessibilityLabel="Историја на тренинзи"
+      >
+        <View style={styles.historyIcon}>
+          <History size={18} color={colors.primary} />
+        </View>
+        <Text style={styles.historyText}>Историја на тренинзи</Text>
+        <ChevronRight size={18} color={colors.textMuted} />
+      </TouchableOpacity>
 
       {gamification && (
         <TouchableOpacity
@@ -269,10 +237,10 @@ const ProgressContent: React.FC = () => {
           </View>
           <View style={styles.gamificationText}>
             <Text style={styles.gamificationTitle}>
-              Ниво {levelForXp(gamification.xp).level} — {levelForXp(gamification.xp).title}
+              Ниво {levelForXp(gamification.xp).level} · {levelForXp(gamification.xp).title}
             </Text>
             <Text style={styles.gamificationSub}>
-              {gamification.xp.toLocaleString('mk-MK')} XP  ·  достигнувања и значки
+              {formatNumberMK(gamification.xp)} XP  ·  достигнувања и значки
             </Text>
           </View>
           {gamification.current_streak_weeks > 0 && (
@@ -285,11 +253,27 @@ const ProgressContent: React.FC = () => {
         </TouchableOpacity>
       )}
 
-      <View style={styles.chartCard}>
+      <TouchableOpacity
+        style={styles.chartCard}
+        onPress={() => navigation.navigate('WeightDetail')}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel="Отвори детали за тежина"
+      >
         <View style={styles.chartHeader}>
-          <View>
-            <Text style={styles.chartTitle}>Тежина</Text>
+          <View style={styles.chartTitleTouchable}>
+            <View style={styles.chartTitleRow}>
+              <Text style={styles.chartTitle}>Тежина</Text>
+              <ChevronRight size={16} color={colors.textMuted} />
+            </View>
             <Text style={styles.chartSubtitle}>Последни мерења</Text>
+            {profile?.weekly_weighin_daily ? (
+              <Text style={styles.weighinReminder}>Потсетник: секој ден</Text>
+            ) : profile?.weekly_weighin_day ? (
+              <Text style={styles.weighinReminder}>
+                Потсетник: {DAYS_OF_WEEK_MK[profile.weekly_weighin_day - 1]}
+              </Text>
+            ) : null}
           </View>
           <View style={styles.chartHeaderRight}>
             <View style={styles.chartValueRow}>
@@ -304,7 +288,7 @@ const ProgressContent: React.FC = () => {
                 </TouchableOpacity>
               )}
               <Text style={styles.chartValue}>
-                {latestEntry ? formatWeightMK(latestEntry.weight_kg) : '--'}
+                {latestEntry ? formatKgMK(latestEntry.weight_kg) : '--'}
               </Text>
             </View>
             {weightDelta !== null && (
@@ -327,68 +311,44 @@ const ProgressContent: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.rangeRow}>
-          {RANGE_OPTIONS.map(option => {
-            const isSelected = option.key === selectedRange;
-            return (
-              <TouchableOpacity
-                key={option.key}
-                style={[styles.rangePill, isSelected && styles.rangePillSelected]}
-                onPress={() => handleSelectRange(option.key)}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.rangePillText, isSelected && styles.rangePillTextSelected]}>
-                  {option.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <Button
-          title="+ Додади мерење"
-          onPress={handleOpenWeightModal}
-          variant="outline"
-          style={styles.addWeightButton}
-          textStyle={styles.addWeightButtonText}
-        />
-
-        {chartWeights.length >= 2 ? (
-          <>
-            <LineChart
-              data={{ labels: chartWeights.map(() => ''), datasets: [{ data: chartWeights, color: () => colors.primary, strokeWidth: 2.5 }] }}
-              width={CHART_WIDTH}
-              height={140}
-              chartConfig={chartConfig}
-              bezier
-              withDots={false}
-              withShadow={false}
-              withInnerLines
-              withOuterLines={false}
-              withVerticalLabels={false}
-              withHorizontalLabels={false}
-              onDataPointClick={handleDataPointClick}
-              style={styles.chart}
-            />
-            {selectedPoint && (
-              <View style={styles.selectedPointPill}>
-                <Text style={styles.selectedPointText}>
-                  {`${formatWeightMK(selectedPoint.weight)} • ${format(parseISO(selectedPoint.date), 'd MMMM', { locale: mk })}`}
-                </Text>
-              </View>
-            )}
-          </>
+        {chartWeights.length >= 1 ? (
+          <LineChart
+            data={{ labels: chartWeights.map(() => ''), datasets: [{ data: chartWeights, color: () => colors.primary, strokeWidth: 2.5 }] }}
+            width={CHART_WIDTH}
+            height={100}
+            chartConfig={chartConfig}
+            bezier
+            withDots={false}
+            withShadow={false}
+            withInnerLines={false}
+            withOuterLines={false}
+            withVerticalLabels={false}
+            withHorizontalLabels={false}
+            style={styles.chart}
+          />
         ) : (
           <View style={styles.chartEmpty}>
-            <Text style={styles.chartEmptyText}>Внесете барем 2 мерења на тежина за преглед на графикот.</Text>
+            <Text style={styles.chartEmptyText}>Допри за да внесеш прво мерење на тежина.</Text>
           </View>
         )}
-      </View>
+      </TouchableOpacity>
 
       <MeasurementsCard />
 
       <View style={styles.prCard}>
-        <Text style={styles.prTitle}>Рекорди</Text>
+        <View style={styles.prHeaderRow}>
+          <Text style={styles.prTitle}>Рекорди</Text>
+          <TouchableOpacity
+            style={styles.historyLink}
+            onPress={() => (navigation as any).navigate('WorkoutHistory')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Историја на тренинзи"
+          >
+            <Text style={styles.historyLinkText}>Историја</Text>
+            <ChevronRight size={16} color={colors.primaryLight} />
+          </TouchableOpacity>
+        </View>
 
         {prsLoading ? (
           <ActivityIndicator size="small" color={colors.primary} style={styles.prLoading} />
@@ -462,75 +422,17 @@ const ProgressContent: React.FC = () => {
             <Text style={styles.photosEmptyText}>Сè уште немате додадено фотографии на напредок.</Text>
           </View>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photosRow}>
-            {photos.slice(0, 12).map(photo => (
-              <View key={photo.id} style={styles.photoCard}>
-                <Image source={{ uri: photo.photo_url }} style={styles.photoImage} />
-                <View style={styles.photoOverlay} />
-                <View style={styles.photoLabelWrap}>
-                  <Text style={styles.photoLabel}>
-                    {PHOTO_TYPE_LABELS_MK[photo.photo_type] || photo.photo_type}
-                  </Text>
-                  <Text style={styles.photoDate}>{formatDateMK(photo.taken_at)}</Text>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
+          <FlatList
+            data={photos.slice(0, 12)}
+            keyExtractor={p => p.id}
+            renderItem={renderPhotoItem}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.photosRow}
+          />
         )}
       </View>
 
-      <Modal
-        visible={weightModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={handleCloseWeightModal}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <GlassSheet style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Додади мерење</Text>
-            <Input
-              label="Тежина (кг)"
-              required
-              value={weightInput}
-              onChangeText={setWeightInput}
-              placeholder="пр. 72.5"
-              keyboardType="decimal-pad"
-            />
-
-            {weightFormError && <ErrorMessage message={weightFormError} />}
-
-            <Button
-              title="Зачувај"
-              onPress={handleSaveWeight}
-              variant="primary"
-              fullWidth
-              loading={savingWeight}
-            />
-            <Button
-              title="Откажи"
-              onPress={handleCloseWeightModal}
-              variant="outline"
-              fullWidth
-              style={styles.cancelButton}
-            />
-          </GlassSheet>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      <ShareSheet
-        visible={weightShareVisible}
-        card={weightShareCard}
-        onClose={() => setWeightShareVisible(false)}
-      />
-
-      <ShareSheet
-        visible={prShareVisible}
-        card={prShareCard}
-        onClose={() => setPrShareVisible(false)}
-      />
     </ScreenContainer>
   );
 };
@@ -549,7 +451,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   title: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     letterSpacing: -0.5,
     color: c.text,
   },
@@ -562,9 +464,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   gamificationBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(56,189,248,0.10)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
     borderRadius: 20,
     padding: 14,
     marginBottom: 16,
@@ -574,7 +476,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(56,189,248,0.16)',
+    backgroundColor: c.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -616,6 +518,32 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     padding: 16,
     marginRight: 12,
   },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 20,
+    padding: 14,
+    marginBottom: 16,
+    gap: 12,
+  },
+  historyIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: c.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.bodySemiBold,
+    fontSize: FONTS.sizes.md,
+    color: c.text,
+  },
   bentoLabel: {
     fontSize: FONTS.sizes.xs,
     fontFamily: FONTS.bodyBold,
@@ -624,7 +552,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     marginTop: 8,
   },
   bentoValue: {
-    fontSize: 30,
+    fontSize: FONTS.sizes.stat,
     fontFamily: FONTS.headingBold,
     color: c.primary,
     marginTop: 4,
@@ -645,6 +573,14 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'flex-end',
     marginBottom: 8,
   },
+  chartTitleTouchable: {
+    flexShrink: 1,
+  },
+  chartTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   chartTitle: {
     fontSize: FONTS.sizes.lg,
     fontFamily: FONTS.heading,
@@ -654,6 +590,12 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xs,
     fontFamily: FONTS.body,
     color: c.textMuted,
+    marginTop: 2,
+  },
+  weighinReminder: {
+    fontSize: FONTS.sizes.xs,
+    fontFamily: FONTS.bodyMedium,
+    color: c.primary,
     marginTop: 2,
   },
   chartHeaderRight: {
@@ -682,50 +624,12 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.bodyBold,
     marginLeft: 2,
   },
-  rangeRow: {
-    flexDirection: 'row',
-    marginTop: 4,
-  },
-  rangePill: {
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 6,
-    borderRadius: BORDER_RADIUS.full,
-    backgroundColor: c.surfaceHigh,
-    marginRight: 8,
-  },
-  rangePillSelected: {
-    backgroundColor: 'rgba(56,189,248,0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.40)',
-  },
-  rangePillText: {
-    fontSize: FONTS.sizes.xs,
-    fontFamily: FONTS.bodyBold,
-    color: c.textSecondary,
-  },
-  rangePillTextSelected: {
-    color: c.primaryLight,
-  },
   chart: {
     marginLeft: -16,
     marginTop: 8,
   },
-  selectedPointPill: {
-    alignSelf: 'center',
-    backgroundColor: c.surfaceHigh,
-    borderRadius: BORDER_RADIUS.full,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    marginTop: -4,
-    marginBottom: 4,
-  },
-  selectedPointText: {
-    fontSize: FONTS.sizes.xs,
-    fontFamily: FONTS.bodyBold,
-    color: c.primary,
-  },
   chartEmpty: {
-    height: 140,
+    height: 100,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -735,34 +639,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.textMuted,
     textAlign: 'center',
   },
-  addWeightButton: {
-    alignSelf: 'flex-start',
-    minHeight: 0,
-    paddingVertical: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    marginTop: 4,
-    borderRadius: BORDER_RADIUS.full,
-  },
-  addWeightButtonText: {
-    fontSize: FONTS.sizes.sm,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  modalContent: {
-    padding: SPACING.lg,
-  },
-  modalTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginBottom: SPACING.md,
-  },
-  cancelButton: {
-    marginTop: SPACING.sm,
-  },
   prCard: {
     backgroundColor: c.surfaceHigh,
     borderWidth: 1,
@@ -771,11 +647,27 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     padding: 16,
     marginBottom: 16,
   },
+  prHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
   prTitle: {
     fontSize: FONTS.sizes.lg,
     fontFamily: FONTS.heading,
     color: c.text,
-    marginBottom: 10,
+  },
+  historyLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: 32,
+  },
+  historyLinkText: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.bodySemiBold,
+    color: c.primaryLight,
   },
   prLoading: {
     marginVertical: 12,
@@ -896,7 +788,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   photoOverlay: {
     ...StyleSheet.absoluteFillObject,
     top: '50%',
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: c.scrim,
   },
   photoLabelWrap: {
     position: 'absolute',

@@ -1,22 +1,25 @@
 /**
- * MessagesScreen — the unified Пораки hub (client):
+ * MessagesScreen · the unified Пораки hub (client):
  * the trainer conversation pinned on top, friend DM threads below.
  * Opened from the AppHeader chat bubble.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
-import { BadgeCheck, MessageCircle, UserPlus } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
+import { BadgeCheck, MessageCircle } from 'lucide-react-native';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
 import { supabase } from '../../services/supabase';
 import { useDmThreads } from '../../hooks/useDm';
+import { getMutedThreadIds } from '../../hooks/useMutedThreads';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { PublicProfile } from '../../types/social';
-import { FONTS } from '../../utils/constants';
+import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 interface TrainerThread {
   profile: PublicProfile | null;
@@ -59,7 +62,7 @@ const MessagesContent: React.FC = () => {
         .eq('user_id', user.id)
         .maybeSingle();
       if (conv) {
-        const [{ data: last }, { count }] = await Promise.all([
+        const [{ data: last }, { count }, muted] = await Promise.all([
           supabase
             .from('messages')
             .select('content')
@@ -73,9 +76,11 @@ const MessagesContent: React.FC = () => {
             .eq('conversation_id', conv.id)
             .eq('recipient_id', user.id)
             .is('read_at', null),
+          getMutedThreadIds(),
         ]);
         lastMessage = last?.content ?? null;
-        unread = count || 0;
+        // A locally muted coach thread never shows an unread badge.
+        unread = muted.has(conv.id) ? 0 : count || 0;
       }
       setTrainer({ profile: trainerProfile ?? null, lastMessage, unread });
     } catch (err) {
@@ -87,11 +92,43 @@ const MessagesContent: React.FC = () => {
     fetchTrainerThread();
   }, [fetchTrainerThread]);
 
-  useFocusEffect(
-    useCallback(() => {
-      refetch();
-      fetchTrainerThread();
-    }, [refetch, fetchTrainerThread])
+  const refreshInbox = useCallback(() => {
+    refetch();
+    fetchTrainerThread();
+  }, [refetch, fetchTrainerThread]);
+  // Refetch on every focus (not the usual 30s staleness guard) so unread
+  // badges clear right after reading a thread, instead of on a delay.
+  useFocusRefetch(refreshInbox, 0);
+
+  const renderItem = React.useCallback(
+    ({ item }: { item: (typeof threads)[number] }) => (
+      <TouchableOpacity
+        style={styles.row}
+        activeOpacity={0.75}
+        onPress={() =>
+          navigation.navigate('DmChat', {
+            otherUserId: item.other?.id,
+            otherName: displayName(item.other),
+          })
+        }
+      >
+        <Avatar imageUrl={item.other?.avatar_url} initials={initialsOf(item.other)} size={48} />
+        <View style={styles.rowText}>
+          <Text style={styles.rowName} numberOfLines={1}>
+            {displayName(item.other)}
+          </Text>
+          <Text style={styles.rowSub} numberOfLines={1}>
+            {item.last_message || 'Нов разговор'}
+          </Text>
+        </View>
+        {(item.unread_count || 0) > 0 && (
+          <View style={styles.unreadBadge}>
+            <Text style={styles.unreadText}>{item.unread_count}</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+    ),
+    [navigation, styles]
   );
 
   return (
@@ -139,49 +176,15 @@ const MessagesContent: React.FC = () => {
           </>
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <MessageCircle size={28} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>Нема разговори со пријатели</Text>
-            <Text style={styles.emptySubtitle}>
-              Додадете пријатели и започнете разговор.
-            </Text>
-            <TouchableOpacity
-              style={styles.findFriendsButton}
-              onPress={() => navigation.navigate('Friends')}
-              activeOpacity={0.85}
-            >
-              <UserPlus size={16} color={colors.primaryLight} />
-              <Text style={styles.findFriendsText}>Најди пријатели</Text>
-            </TouchableOpacity>
-          </View>
+          <EmptyState
+            iconElement={<MessageCircle size={30} color={colors.textMuted} />}
+            title="Нема разговори со пријатели"
+            description="Додадете пријатели и започнете разговор."
+            actionLabel="Најди пријатели"
+            onAction={() => navigation.navigate('Friends')}
+          />
         }
-        renderItem={({ item }) => (
-          <TouchableOpacity
-            style={styles.row}
-            activeOpacity={0.75}
-            onPress={() =>
-              navigation.navigate('DmChat', {
-                otherUserId: item.other?.id,
-                otherName: displayName(item.other),
-              })
-            }
-          >
-            <Avatar imageUrl={item.other?.avatar_url} initials={initialsOf(item.other)} size={48} />
-            <View style={styles.rowText}>
-              <Text style={styles.rowName} numberOfLines={1}>
-                {displayName(item.other)}
-              </Text>
-              <Text style={styles.rowSub} numberOfLines={1}>
-                {item.last_message || 'Нов разговор'}
-              </Text>
-            </View>
-            {(item.unread_count || 0) > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadText}>{item.unread_count}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        )}
+        renderItem={renderItem}
       />
     </ScreenContainer>
   );
@@ -220,9 +223,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   trainerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(56,189,248,0.10)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
     borderRadius: 20,
     padding: 12,
     marginBottom: 14,
@@ -233,7 +236,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     gap: 5,
   },
   trainerTag: {
-    backgroundColor: 'rgba(56,189,248,0.18)',
+    backgroundColor: c.primaryTint,
     borderRadius: 999,
     paddingHorizontal: 7,
     paddingVertical: 2,
@@ -254,6 +257,12 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
     paddingVertical: 10,
   },
   rowText: {
@@ -270,7 +279,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   rowSub: {
     fontFamily: FONTS.body,
     fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
+    color: c.textSecondary,
     marginTop: 1,
   },
   unreadBadge: {
@@ -286,41 +295,5 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.bodyBold,
     fontSize: 11,
     color: c.onPrimary,
-  },
-  empty: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: 30,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginTop: 12,
-  },
-  emptySubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
-    textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 20,
-  },
-  findFriendsButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: 'rgba(56,189,248,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
-  },
-  findFriendsText: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.primaryLight,
   },
 });

@@ -43,8 +43,9 @@ export interface Workout {
   name: string;
   description: string | null;
   estimated_duration_minutes: number | null;
-  /** 1 = Monday … 7 = Sunday. Null for legacy/un-scheduled workouts. */
-  day_number: number | null;
+  /** 1 = Monday … 7 = Sunday, one or more · e.g. a workout run twice a
+   * week. Null/empty for legacy/un-scheduled workouts. */
+  day_numbers: number[] | null;
   created_by: string;
   created_at: string;
 }
@@ -187,7 +188,7 @@ export async function duplicateProgram(
         name: w.name,
         description: w.description,
         estimated_duration_minutes: w.estimated_duration_minutes,
-        day_number: w.day_number,
+        day_numbers: w.day_numbers,
         created_by: createdBy,
       })
       .select('id')
@@ -234,17 +235,21 @@ export async function listWorkouts(programId: string): Promise<WorkoutWithExerci
 }
 
 /**
- * All scheduled workouts of a program with their exercises, ordered by
- * day_number then exercise order_index. Used by the weekly grid builder.
+ * All scheduled workouts of a program with their exercises, ordered by the
+ * earliest day each is placed on, then exercise order_index. Used by the
+ * weekly grid builder.
  */
 export async function getWeeklyWorkouts(programId: string): Promise<WorkoutWithExercises[]> {
   const rows = await listWorkouts(programId);
-  return rows.sort((a, b) => (a.day_number ?? 99) - (b.day_number ?? 99));
+  const earliestDay = (w: WorkoutWithExercises) =>
+    w.day_numbers?.length ? Math.min(...w.day_numbers) : 99;
+  return rows.sort((a, b) => earliestDay(a) - earliestDay(b));
 }
 
 /**
- * Return the workout for (program, day_number), creating it lazily if it does
- * not exist. New day workouts are named after the weekday label.
+ * Return the workout for (program, day_number) — one whose day_numbers
+ * array already contains this day — creating it lazily if none exists. New
+ * day workouts are named after the weekday label.
  */
 export async function ensureDayWorkout(
   programId: string,
@@ -255,7 +260,7 @@ export async function ensureDayWorkout(
     .from('workouts')
     .select('id')
     .eq('program_id', programId)
-    .eq('day_number', dayNumber)
+    .contains('day_numbers', [dayNumber])
     .limit(1)
     .maybeSingle();
   if (findErr) return { success: false, error: findErr.message };
@@ -266,7 +271,7 @@ export async function ensureDayWorkout(
     .insert({
       program_id: programId,
       name: dayLabel(dayNumber),
-      day_number: dayNumber,
+      day_numbers: [dayNumber],
       created_by: createdBy,
     })
     .select('id')
@@ -275,6 +280,21 @@ export async function ensureDayWorkout(
     return { success: false, error: createErr?.message ?? 'Не успеа креирањето на денот.' };
   }
   return { success: true, workoutId: (created as { id: string }).id };
+}
+
+/**
+ * Replace a workout's placed days outright (used when the coach toggles it
+ * onto/off an additional day from the weekly grid).
+ */
+export async function setWorkoutDays(
+  workoutId: string,
+  dayNumbers: number[],
+): Promise<MutationResult> {
+  const { error } = await supabase
+    .from('workouts')
+    .update({ day_numbers: dayNumbers.length ? [...dayNumbers].sort((a, b) => a - b) : null })
+    .eq('id', workoutId);
+  return { success: !error, error: error?.message };
 }
 
 /**
@@ -323,6 +343,51 @@ export async function addWorkout(
     created_by: createdBy,
   });
   return { success: !error, error: error?.message };
+}
+
+/**
+ * Deep-copy a workout (name, description, duration, and every exercise)
+ * into a new one on the same program. The copy starts with no day assigned
+ * · placing it on the source's day(s) would immediately collide with it.
+ */
+export async function duplicateWorkout(
+  workout: WorkoutWithExercises,
+  createdBy: string,
+): Promise<MutationResult & { workout?: Workout }> {
+  const { data: created, error: createErr } = await supabase
+    .from('workouts')
+    .insert({
+      program_id: workout.program_id,
+      name: `${workout.name} (копија)`,
+      description: workout.description,
+      estimated_duration_minutes: workout.estimated_duration_minutes,
+      day_numbers: null,
+      created_by: createdBy,
+    })
+    .select()
+    .single();
+  if (createErr || !created) {
+    return { success: false, error: createErr?.message ?? 'Не успеа копирањето.' };
+  }
+  const newWorkout = created as Workout;
+
+  if (workout.workout_exercises.length) {
+    const { error: exErr } = await supabase.from('workout_exercises').insert(
+      workout.workout_exercises.map((we) => ({
+        workout_id: newWorkout.id,
+        exercise_id: we.exercise_id,
+        order_index: we.order_index,
+        sets: we.sets,
+        reps: we.reps,
+        rest_seconds: we.rest_seconds,
+        notes: we.notes,
+      })),
+    );
+    if (exErr) {
+      return { success: false, workout: newWorkout, error: exErr.message };
+    }
+  }
+  return { success: true, workout: newWorkout };
 }
 
 export async function updateWorkout(

@@ -1,5 +1,5 @@
 /**
- * useShare — send a ShareCard to a group post, the coach chat, or a friend DM.
+ * useShare · send a ShareCard to a group post, the coach chat, or a friend DM.
  * `useChat.ts` keeps its find-or-create-conversation logic private (not
  * exported), so the coach-conversation lookup below duplicates that logic
  * rather than importing it.
@@ -52,7 +52,7 @@ export const useShare = () => {
           if (convErr) {
             throw new Error(
               convErr.code === '42501'
-                ? 'Разговорот со тренер е дел од премиум.'
+                ? 'Не успеа испраќањето до тренерот.'
                 : convErr.message
             );
           }
@@ -68,7 +68,7 @@ export const useShare = () => {
         if (error) {
           throw new Error(
             error.code === '42501'
-              ? 'Разговорот со тренер е дел од премиум.'
+              ? 'Не успеа испраќањето до тренерот.'
               : error.message
           );
         }

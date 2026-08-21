@@ -1,14 +1,15 @@
 /**
  * OnboardingGate
  *
- * Full-screen modal that collects fitness goal, experience level, weight and
- * height from a signed-in, non-trainer user who hasn't completed onboarding
- * yet (profile.fitness_goal is still empty). Renders null otherwise.
+ * Full-screen modal that collects gender, birth date, fitness goal,
+ * experience level, weight and height from a signed-in, non-trainer user who
+ * hasn't completed onboarding yet (profile.fitness_goal is still empty).
+ * Renders null otherwise.
  */
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
-import { ChevronLeft, Feather, Dumbbell, HeartPulse } from 'lucide-react-native';
+import { ChevronLeft, Feather, Dumbbell, HeartPulse, User, UserRound } from 'lucide-react-native';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
 import { Button, Input, ErrorMessage } from '../../components/common';
@@ -18,6 +19,12 @@ import type { AppColors } from '../../theme/palettes';
 
 type FitnessGoal = 'lose_weight' | 'build_muscle' | 'endurance';
 type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
+type Gender = 'male' | 'female';
+
+const GENDER_OPTIONS: { value: Gender; label: string; icon: React.ComponentType<any> }[] = [
+  { value: 'male', label: 'Маж', icon: User },
+  { value: 'female', label: 'Жена', icon: UserRound },
+];
 
 const GOAL_OPTIONS: { value: FitnessGoal; label: string; icon: React.ComponentType<any> }[] = [
   { value: 'lose_weight', label: 'Ослабување', icon: Feather },
@@ -31,12 +38,27 @@ const EXPERIENCE_OPTIONS: { value: ExperienceLevel; label: string }[] = [
   { value: 'advanced', label: 'Напредно' },
 ];
 
-const TOTAL_STEPS = 3;
+const TOTAL_STEPS = 4;
 
 const parseNumber = (value: string): number | null => {
   if (!value.trim()) return null;
   const n = Number(value.replace(',', '.'));
   return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** Validates day/month/year strings and returns YYYY-MM-DD, or null when invalid. */
+export const buildBirthDate = (d: string, m: string, y: string): string | null => {
+  const day = Number(d.trim());
+  const month = Number(m.trim());
+  const year = Number(y.trim());
+  if (!Number.isInteger(day) || !Number.isInteger(month) || !Number.isInteger(year)) return null;
+  const now = new Date();
+  if (year < 1900 || year > now.getFullYear()) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  if (date > now) return null;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
 const todayLocalDate = (): string => {
@@ -53,6 +75,10 @@ const OnboardingGate: React.FC = () => {
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   const [step, setStep] = useState(0);
+  const [gender, setGender] = useState<Gender | null>(null);
+  const [birthDay, setBirthDay] = useState('');
+  const [birthMonth, setBirthMonth] = useState('');
+  const [birthYear, setBirthYear] = useState('');
   const [goal, setGoal] = useState<FitnessGoal | null>(null);
   const [experience, setExperience] = useState<ExperienceLevel | null>(null);
   const [weight, setWeight] = useState('');
@@ -75,8 +101,12 @@ const OnboardingGate: React.FC = () => {
     setError(null);
 
     if (step === 0) {
-      if (!goal) {
-        setError('Изберете ја вашата цел.');
+      if (!gender) {
+        setError('Изберете пол.');
+        return;
+      }
+      if (!buildBirthDate(birthDay, birthMonth, birthYear)) {
+        setError('Внесете важечки датум на раѓање.');
         return;
       }
       setStep(1);
@@ -84,11 +114,20 @@ const OnboardingGate: React.FC = () => {
     }
 
     if (step === 1) {
+      if (!goal) {
+        setError('Изберете ја вашата цел.');
+        return;
+      }
+      setStep(2);
+      return;
+    }
+
+    if (step === 2) {
       if (!experience) {
         setError('Изберете го вашето искуство.');
         return;
       }
-      setStep(2);
+      setStep(3);
       return;
     }
 
@@ -111,6 +150,8 @@ const OnboardingGate: React.FC = () => {
       const { error: updateError } = await supabase
         .from('profiles')
         .update({
+          gender,
+          birth_date: buildBirthDate(birthDay, birthMonth, birthYear),
           fitness_goal: goal,
           experience_level: experience,
           height_cm: heightValue,
@@ -119,7 +160,7 @@ const OnboardingGate: React.FC = () => {
 
       if (updateError) throw updateError;
 
-      // Free tier allows at most one progress entry per day — a duplicate
+      // Free tier allows at most one progress entry per day · a duplicate
       // insert error here is expected and should not block onboarding.
       const { error: insertError } = await supabase.from('progress_entries').insert({
         user_id: user.id,
@@ -143,6 +184,65 @@ const OnboardingGate: React.FC = () => {
 
   const renderStep = () => {
     if (step === 0) {
+      return (
+        <View>
+          <Text style={styles.stepTitle}>Кажи ни нешто за тебе</Text>
+          <Text style={styles.fieldLabel}>Пол</Text>
+          {GENDER_OPTIONS.map(option => {
+            const Icon = option.icon;
+            const selected = gender === option.value;
+            return (
+              <TouchableOpacity
+                key={option.value}
+                style={[styles.optionCard, selected && styles.optionCardSelected]}
+                onPress={() => setGender(option.value)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.optionIconCircle}>
+                  <Icon size={22} color={selected ? colors.primary : colors.textMuted} />
+                </View>
+                <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>
+                  {option.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+
+          <Text style={[styles.fieldLabel, { marginTop: SPACING.md }]}>Датум на раѓање</Text>
+          <View style={styles.dateRow}>
+            <Input
+              label="Ден"
+              value={birthDay}
+              onChangeText={setBirthDay}
+              placeholder="ДД"
+              keyboardType="number-pad"
+              maxLength={2}
+              containerStyle={styles.dateField}
+            />
+            <Input
+              label="Месец"
+              value={birthMonth}
+              onChangeText={setBirthMonth}
+              placeholder="ММ"
+              keyboardType="number-pad"
+              maxLength={2}
+              containerStyle={styles.dateField}
+            />
+            <Input
+              label="Година"
+              value={birthYear}
+              onChangeText={setBirthYear}
+              placeholder="ГГГГ"
+              keyboardType="number-pad"
+              maxLength={4}
+              containerStyle={styles.dateFieldWide}
+            />
+          </View>
+        </View>
+      );
+    }
+
+    if (step === 1) {
       return (
         <View>
           <Text style={styles.stepTitle}>Која е твојата цел?</Text>
@@ -169,7 +269,7 @@ const OnboardingGate: React.FC = () => {
       );
     }
 
-    if (step === 1) {
+    if (step === 2) {
       return (
         <View>
           <Text style={styles.stepTitle}>Колку искуство имаш?</Text>
@@ -315,6 +415,22 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xxl,
     color: c.text,
     marginBottom: SPACING.lg,
+  },
+  fieldLabel: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.sm,
+    color: c.textSecondary,
+    marginBottom: SPACING.sm,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  dateField: {
+    flex: 1,
+  },
+  dateFieldWide: {
+    flex: 1.4,
   },
   optionCard: {
     flexDirection: 'row',

@@ -15,14 +15,15 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { MessageCircle } from 'lucide-react-native';
 import { supabase } from '../../services/supabase';
-import { Avatar, LoadingSpinner, ErrorMessage } from '../../components/common';
-import { ScreenContainer } from '../../components/ui';
-import { FONTS, SPACING } from '../../utils/constants';
+import { Avatar, EmptyState } from '../../components/common';
+import { ScreenContainer, SkeletonRows } from '../../components/ui';
+import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 interface InboxThread {
   id: string;
@@ -108,33 +109,82 @@ const TrainerInboxScreen: React.FC = () => {
     }
   };
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchThreads();
-    }, [])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stableFetchThreads = useCallback(() => fetchThreads(), []);
+  useFocusRefetch(stableFetchThreads);
+
+  const openThread = useCallback(
+    (thread: InboxThread) => {
+      // Opening a thread clears the trainer's unread counter
+      if (thread.unread_count_trainer > 0) {
+        supabase
+          .from('conversations')
+          .update({ unread_count_trainer: 0 })
+          .eq('id', thread.id)
+          .then(() => {});
+      }
+      (navigation as any).navigate('Chat', {
+        conversationId: thread.id,
+        title: thread.clientName,
+      });
+    },
+    [navigation]
   );
 
-  const openThread = async (thread: InboxThread) => {
-    // Opening a thread clears the trainer's unread counter
-    if (thread.unread_count_trainer > 0) {
-      supabase
-        .from('conversations')
-        .update({ unread_count_trainer: 0 })
-        .eq('id', thread.id)
-        .then(() => {});
-    }
-    (navigation as any).navigate('Chat', {
-      conversationId: thread.id,
-      title: thread.clientName,
-    });
-  };
-
-  if (loading) {
-    return <LoadingSpinner fullScreen text="Вчитување пораки..." />;
-  }
+  const renderItem = useCallback(
+    ({ item }: { item: InboxThread }) => (
+      <TouchableOpacity
+        style={styles.threadRow}
+        onPress={() => openThread(item)}
+        activeOpacity={0.7}
+      >
+        <Avatar
+          initials={item.clientName
+            .split(' ')
+            .map(w => w[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase()}
+          size={48}
+        />
+        <View style={styles.threadInfo}>
+          <Text style={styles.threadName} numberOfLines={1}>
+            {item.clientName}
+          </Text>
+          <Text
+            style={[
+              styles.threadPreview,
+              item.unread_count_trainer > 0 && styles.threadPreviewUnread,
+            ]}
+            numberOfLines={1}
+          >
+            {item.lastMessage || 'Нема пораки'}
+          </Text>
+        </View>
+        <View style={styles.threadMeta}>
+          <Text style={styles.threadTime}>
+            {formatThreadTime(item.last_message_at)}
+          </Text>
+          {item.unread_count_trainer > 0 && (
+            <View style={styles.unreadBadge}>
+              <Text style={styles.unreadBadgeText}>
+                {item.unread_count_trainer}
+              </Text>
+            </View>
+          )}
+        </View>
+      </TouchableOpacity>
+    ),
+    [styles, openThread]
+  );
 
   return (
-    <ScreenContainer scrollable={false} withHeader>
+    <ScreenContainer
+      scrollable={false}
+      withHeader
+      error={error}
+      onRetry={stableFetchThreads}
+    >
       {({ headerInset, onScroll, scrollEventThrottle }) => (
         <FlatList
           data={threads}
@@ -153,65 +203,19 @@ const TrainerInboxScreen: React.FC = () => {
               tintColor={colors.primary}
             />
           }
-          ListHeaderComponent={
-            <>
-              <Text style={styles.header}>Пораки</Text>
-              {error && <ErrorMessage message={error} />}
-            </>
-          }
+          ListHeaderComponent={<Text style={styles.header}>Пораки</Text>}
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <MessageCircle size={32} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>Нема разговори</Text>
-              <Text style={styles.emptySubtitle}>
-                Разговорите со клиентите ќе се појават тука.
-              </Text>
-            </View>
-          }
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={styles.threadRow}
-              onPress={() => openThread(item)}
-              activeOpacity={0.7}
-            >
-              <Avatar
-                initials={item.clientName
-                  .split(' ')
-                  .map(w => w[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase()}
-                size={48}
+            loading ? (
+              <SkeletonRows count={6} />
+            ) : (
+              <EmptyState
+                iconElement={<MessageCircle size={30} color={colors.textMuted} />}
+                title="Нема разговори"
+                description="Разговорите со клиентите ќе се појават тука."
               />
-              <View style={styles.threadInfo}>
-                <Text style={styles.threadName} numberOfLines={1}>
-                  {item.clientName}
-                </Text>
-                <Text
-                  style={[
-                    styles.threadPreview,
-                    item.unread_count_trainer > 0 && styles.threadPreviewUnread,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {item.lastMessage || 'Нема пораки'}
-                </Text>
-              </View>
-              <View style={styles.threadMeta}>
-                <Text style={styles.threadTime}>
-                  {formatThreadTime(item.last_message_at)}
-                </Text>
-                {item.unread_count_trainer > 0 && (
-                  <View style={styles.unreadBadge}>
-                    <Text style={styles.unreadBadgeText}>
-                      {item.unread_count_trainer}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </TouchableOpacity>
-          )}
-          ItemSeparatorComponent={() => <View style={styles.divider} />}
+            )
+          }
+          renderItem={renderItem}
         />
       )}
     </ScreenContainer>
@@ -225,7 +229,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   header: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     letterSpacing: -0.5,
     color: c.text,
     marginBottom: SPACING.md,
@@ -233,6 +237,12 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   threadRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
     gap: SPACING.md,
     paddingVertical: SPACING.md,
   },
@@ -281,23 +291,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: c.border,
-  },
-  emptyState: {
-    alignItems: 'center',
-    padding: SPACING.xl,
-    gap: SPACING.sm,
-    marginTop: SPACING.xl,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-  },
-  emptySubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
-    textAlign: 'center',
   },
 });
 

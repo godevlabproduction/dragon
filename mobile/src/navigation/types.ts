@@ -6,18 +6,25 @@
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { CompositeScreenProps } from '@react-navigation/native';
 import { StackScreenProps } from '@react-navigation/stack';
+import type { ShareCard } from '../types/cards';
+import type { MealPlanItem, NutritionEntry, Exercise, MealSlot, Workout, WorkoutExercise, MealTemplate } from '../types/database';
+import type { UserGoal } from '../hooks/useUserGoals';
 
 // Root Navigator (checks auth state and includes modal screens)
 export type RootStackParamList = {
   Auth: undefined;
   Main: undefined;
-  Upgrade: undefined;
-  WorkoutExecution: { workoutId: string };
+  WorkoutExecution: { workoutId?: string; adhoc?: boolean };
   Nutrition: undefined;
   Chat: { conversationId?: string; title?: string } | undefined;
   ExerciseDetail: { exerciseId: string };
   TrainerClients: undefined;
   ProgramDetail: { programId: string; programName: string };
+  AssignedProgramDetail: { programId: string; programName: string };
+  WeightSettings: undefined;
+  WeightDetail: undefined;
+  MyPrograms: undefined;
+  WorkoutHistory: undefined;
   TrainerClientDetail: { clientId: string; clientName: string };
   // Phase 2 social
   Group: { groupId: string; groupName: string };
@@ -31,6 +38,38 @@ export type RootStackParamList = {
   Achievements: { userId?: string } | undefined;
   HomeEdit: undefined;
   ProgressPhotos: { userId?: string } | undefined;
+  CardDetail: { card: ShareCard };
+  ShareCard: { card: ShareCard };
+  ExercisePicker: { workoutId: string };
+  MealDetail: { item: MealPlanItem };
+  AddMeasurements: undefined;
+  GoalForm: { goal?: UserGoal } | undefined;
+  AddMealEntry: { date: string };
+  EditMealEntry: { entry: NutritionEntry };
+  NutritionGoals: undefined;
+  WeeklyMealPlan: undefined;
+  PersonalData: undefined;
+  ExerciseForm: { exercise?: Exercise } | undefined;
+  MealPlanItemForm: { planId: string; weekday: number; slot: MealSlot; item?: MealPlanItem };
+  AssignMealPlan: { planId: string; planName: string };
+  ProgramForm: undefined;
+  WorkoutForm: { programId: string; workout?: Workout };
+  WorkoutExerciseForm: { workoutExercise: WorkoutExercise };
+  MealTemplateForm: { template?: MealTemplate } | undefined;
+  AdhocExercisePicker: {
+    addedExerciseIds: string[];
+    initialSets: number;
+    onPick: (exercise: any, sets: number) => void;
+  };
+  ComposePost: {
+    title: string;
+    onSubmit: (opts: {
+      content: string;
+      imageUri?: string;
+      imageMimeType?: string;
+      onImageProgress?: (pct: number) => void;
+    }) => Promise<{ success: boolean; error?: string }>;
+  };
 };
 
 // Auth Navigator (Login flow)
@@ -54,13 +93,12 @@ export type MainTabParamList = {
 // Home Stack (nested in Home tab)
 export type HomeStackParamList = {
   HomeMain: undefined;
-  Upgrade: undefined;
 };
 
 // Program Stack (nested in Program tab)
 export type ProgramStackParamList = {
   ProgramMain: undefined;
-  WorkoutExecution: { workoutId: string; workoutName: string };
+  WorkoutExecution: { workoutId?: string; workoutName?: string; adhoc?: boolean };
 };
 
 // Chat Stack

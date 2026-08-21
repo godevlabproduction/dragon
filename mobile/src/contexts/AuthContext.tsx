@@ -8,7 +8,8 @@
  * - Loading states
  */
 
-import React, { createContext, useState, useEffect, useContext, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useContext, useMemo, useCallback, ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { supabase } from '../services/supabase';
 import * as authService from '../services/auth';
 import { Session, User } from '@supabase/supabase-js';
@@ -31,7 +32,17 @@ interface Profile {
   height_cm?: number | null;
   fitness_goal?: string | null;
   experience_level?: string | null;
+  gender?: 'male' | 'female' | null;
+  /** YYYY-MM-DD */
+  birth_date?: string | null;
   share_progress?: boolean;
+  weekly_workout_goal?: number | null;
+  /** 1 (Mon) .. 7 (Sun) · client-set reminder day, doesn't restrict logging. */
+  weekly_weighin_day?: number | null;
+  /** When true, the reminder is daily and weekly_weighin_day is ignored. */
+  weekly_weighin_daily?: boolean;
+  /** Client-set goal weight, used for progress + projected-date display. */
+  target_weight_kg?: number | null;
   created_at: string;
 }
 
@@ -54,7 +65,7 @@ interface AuthContextType {
 }
 
 // Guest mode: local-only session for exploring the app without an account.
-// Supabase queries run as anon — RLS returns empty data, writes fail gracefully.
+// Supabase queries run as anon · RLS returns empty data, writes fail gracefully.
 const GUEST_USER_ID = '00000000-0000-0000-0000-0000000000a1';
 
 const GUEST_PROFILE: Profile = {
@@ -110,9 +121,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       console.log('🔐 Auth state changed:', _event);
-      // Guest mode has no Supabase session — ignore null-session events so they don't clear it
+      // Guest mode has no Supabase session · ignore null-session events so they don't clear it
       if (isGuestRef.current && !session) return;
-      // IMPORTANT: never await supabase calls inside this callback — the auth
+      // IMPORTANT: never await supabase calls inside this callback · the auth
       // client holds an internal lock while emitting events (esp. TOKEN_REFRESHED
       // on cold start), and a query here deadlocks the whole app on the loading
       // spinner. Defer all work to the next tick.
@@ -132,6 +143,26 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return () => subscription.unsubscribe();
   }, []);
 
+  // Presence heartbeat · stamps profiles.last_seen_at while the app is
+  // foregrounded so other users can show "Онлајн" / "Активен пред Xm".
+  // A heartbeat column rather than a realtime presence channel · robust
+  // across multiple devices/tabs with no join/leave/rejoin bookkeeping.
+  useEffect(() => {
+    if (!user) return;
+    const stamp = () => {
+      supabase.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', user.id).then();
+    };
+    stamp();
+    const interval = setInterval(stamp, 90_000);
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') stamp();
+    });
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
+  }, [user?.id]);
+
   // Load user profile from database
   const loadProfile = async (userId: string) => {
     try {
@@ -147,22 +178,61 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return;
       }
 
-      // Only a genuine "no row" (PGRST116) means an orphaned session worth
-      // signing out for. Every other failure — a network blip, a 401 while the
-      // access token is mid-refresh, an RLS hiccup — is TRANSIENT. loadProfile
-      // runs on every auth event, including the hourly TOKEN_REFRESHED and on
-      // every app foreground, so signing out on a transient error logged users
-      // out roughly once an hour / whenever they reopened the app. Keep the
-      // session and let the next auth event retry.
+      // A genuine "no row" (PGRST116) usually means one of two things:
+      //   1. A brand-new sign-up whose profile insert hasn't landed yet · the
+      //      session is created a beat before ensureProfile() runs, so this
+      //      listener can race ahead of the INSERT and see no row.
+      //   2. A truly orphaned session (user deleted, insert permanently failed).
+      // Old behaviour signed out on sight, which threw every new registrant
+      // back to Welcome. Instead, self-heal: recreate the profile from the
+      // session's own metadata, then re-read. Only sign out if that also fails.
       if (error?.code === 'PGRST116') {
-        console.log('⚠️ No profile row for user — orphaned session, signing out.');
+        console.log('⚠️ No profile row yet · attempting self-heal from session metadata.');
+        const { data: { session } } = await supabase.auth.getSession();
+        const u = session?.user;
+        if (u) {
+          const meta = u.user_metadata || {};
+          const uname = meta.username || (u.email ? u.email.split('@')[0] : 'user');
+          // Best-effort create (ignores duplicate races · the re-read below is the source of truth).
+          await authService.ensureProfile(u.id, u.email || '', uname, meta.full_name);
+          let { data: healed } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', userId)
+            .maybeSingle();
+          // Still nothing? The insert likely hit the UNIQUE(username) constraint
+          // (another profile already owns that name). Retry with a unique suffix
+          // so a name clash can never strand a real session on Welcome.
+          if (!healed) {
+            await supabase.from('profiles').insert({
+              id: u.id,
+              email: u.email || '',
+              username: `${uname}_${u.id.slice(0, 6)}`,
+              full_name: meta.full_name ?? null,
+              subscription_tier: 'free',
+              subscription_status: 'trial',
+              is_trainer: false,
+            });
+            ({ data: healed } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', userId)
+              .maybeSingle());
+          }
+          if (healed) {
+            setProfile(healed);
+            console.log('✅ Profile self-healed:', healed.username);
+            return;
+          }
+        }
+        console.log('⚠️ Profile missing and self-heal failed · signing out.');
         setProfile(null);
         await supabase.auth.signOut();
       } else {
         console.warn('⚠️ Transient profile load error, keeping session:', error?.message);
       }
     } catch (error: any) {
-      // Network/exception — transient, never sign out.
+      // Network/exception · transient, never sign out.
       console.warn('⚠️ Exception loading profile (keeping session):', error?.message);
     } finally {
       setLoading(false);
@@ -170,7 +240,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   // Sign in with email and password
-  const signIn = async (
+  const signIn = useCallback(async (
     email: string,
     password: string
   ): Promise<{ success: boolean; error?: string }> => {
@@ -196,10 +266,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Sign up with email, password, and username
-  const signUp = async (
+  const signUp = useCallback(async (
     email: string,
     password: string,
     username: string,
@@ -227,10 +297,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Sign out
-  const signOut = async (): Promise<void> => {
+  const signOut = useCallback(async (): Promise<void> => {
     try {
       setLoading(true);
       if (!isGuestRef.current) {
@@ -247,18 +317,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Refresh profile (e.g., after subscription change)
-  const refreshProfile = async (): Promise<void> => {
+  const refreshProfile = useCallback(async (): Promise<void> => {
     if (isGuestRef.current) return; // guest profile is local-only
     if (user) {
       await loadProfile(user.id);
     }
-  };
+  }, [user]);
 
   // Send a 6-digit login/signup code to the user's email
-  const sendOtp = async (
+  const sendOtp = useCallback(async (
     email: string,
     opts: { allowCreate: boolean; username?: string; fullName?: string }
   ): Promise<{ success: boolean; error?: string }> => {
@@ -266,10 +336,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return result.success
       ? { success: true }
       : { success: false, error: result.error?.message || 'Неуспешно испраќање на код.' };
-  };
+  }, []);
 
   // Verify the emailed code; the auth state listener then loads the profile
-  const verifyOTP = async (
+  const verifyOTP = useCallback(async (
     email: string,
     token: string
   ): Promise<{ success: boolean; error?: string }> => {
@@ -282,10 +352,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Enter the app without an account (local-only guest session)
-  const enterGuestMode = (): void => {
+  const enterGuestMode = useCallback((): void => {
     isGuestRef.current = true;
     setIsGuest(true);
     setUser({
@@ -301,22 +371,26 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setSession(null);
     setLoading(false);
     console.log('👤 Entered guest mode');
-  };
+  }, []);
 
-  const value: AuthContextType = {
-    user,
-    profile,
-    session,
-    loading,
-    isGuest,
-    signIn,
-    signUp,
-    sendOtp,
-    verifyOTP,
-    signOut,
-    refreshProfile,
-    enterGuestMode,
-  };
+  // Memoized so an unrelated provider render doesn't re-render every consumer (P4).
+  const value: AuthContextType = useMemo(
+    () => ({
+      user,
+      profile,
+      session,
+      loading,
+      isGuest,
+      signIn,
+      signUp,
+      sendOtp,
+      verifyOTP,
+      signOut,
+      refreshProfile,
+      enterGuestMode,
+    }),
+    [user, profile, session, loading, isGuest, signIn, signUp, sendOtp, verifyOTP, signOut, refreshProfile, enterGuestMode]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

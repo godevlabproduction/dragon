@@ -2,8 +2,8 @@
  * TrainerClientsScreen
  *
  * Trainer-only screen: list of all clients (non-trainer profiles) with
- * subscription status and last-workout summary. Tapping a row opens
- * TrainerClientDetailScreen for that client.
+ * last-workout summary. Tapping a row opens TrainerClientDetailScreen
+ * for that client.
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ChevronRight, Users } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary, SearchBar } from '../../components/ui';
+import { ScreenContainer, ScreenErrorBoundary, SearchBar, SkeletonRows } from '../../components/ui';
 import { Avatar, EmptyState } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { FONTS, SPACING } from '../../utils/constants';
@@ -41,7 +41,7 @@ const attentionDotColor = (isoDate: string | undefined, c: AppColors): string =>
   if (!isoDate) return c.error;
   const days = daysSince(isoDate);
   if (days <= 3) return c.success;
-  if (days <= 7) return c.textMuted;
+  if (days <= 7) return c.warning;
   return c.error;
 };
 
@@ -147,16 +147,28 @@ const TrainerClientsContent: React.FC = () => {
     });
   };
 
+  // Initial load mirrors the client list with skeleton rows.
+  if (loading && !error) {
+    return (
+      <ScreenContainer withHeader>
+        <Text style={styles.header}>Мои клиенти</Text>
+        <SkeletonRows count={7} />
+      </ScreenContainer>
+    );
+  }
+
   return (
-    <ScreenContainer loading={loading} error={error} onRetry={fetchClients} withHeader>
+    <ScreenContainer error={error} onRetry={fetchClients} withHeader>
       <Text style={styles.header}>Мои клиенти</Text>
 
       {clients.length > 0 && (
-        <SearchBar
-          placeholder="Пребарај клиент..."
-          value={query}
-          onChangeText={setQuery}
-        />
+        <View style={styles.searchWrap}>
+          <SearchBar
+            placeholder="Пребарај клиент..."
+            value={query}
+            onChangeText={setQuery}
+          />
+        </View>
       )}
 
       {clients.length === 0 ? (
@@ -174,7 +186,6 @@ const TrainerClientsContent: React.FC = () => {
       ) : (
         <View style={styles.list}>
           {visibleClients.map((client, index) => {
-            const isPremium = client.subscription_tier === 'premium';
             const lastWorkout = lastWorkoutByClient[client.id];
 
             return (
@@ -197,11 +208,6 @@ const TrainerClientsContent: React.FC = () => {
                       <Text style={styles.name} numberOfLines={1}>
                         {client.full_name || client.username}
                       </Text>
-                      <View style={[styles.pill, isPremium ? styles.pillPremium : styles.pillFree]}>
-                        <Text style={[styles.pillText, isPremium ? styles.pillTextPremium : styles.pillTextFree]}>
-                          {isPremium ? 'ПРЕМИУМ' : 'БЕСПЛАТНО'}
-                        </Text>
-                      </View>
                     </View>
                     <Text style={styles.subLine}>
                       {lastWorkout ? daysAgoLabel(lastWorkout) : 'Нема тренинзи'}
@@ -230,9 +236,12 @@ export default TrainerClientsScreen;
 const makeStyles = (c: AppColors) => StyleSheet.create({
   header: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     letterSpacing: -0.5,
     color: c.text,
+    marginBottom: SPACING.md,
+  },
+  searchWrap: {
     marginBottom: SPACING.md,
   },
   list: {
@@ -259,7 +268,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     height: 12,
     borderRadius: 6,
     borderWidth: 2,
-    borderColor: c.surface,
+    borderColor: c.surfaceOpaque,
   },
   rowInfo: {
     flex: 1,
@@ -276,32 +285,10 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.text,
     flexShrink: 1,
   },
-  pill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 9999,
-  },
-  pillPremium: {
-    backgroundColor: 'rgba(56, 189, 248, 0.15)',
-  },
-  pillFree: {
-    backgroundColor: c.surfaceHigh,
-  },
-  pillText: {
-    fontSize: 10,
-    fontFamily: FONTS.bodyBold,
-    letterSpacing: 0.5,
-  },
-  pillTextPremium: {
-    color: c.primaryLight,
-  },
-  pillTextFree: {
-    color: c.textMuted,
-  },
   subLine: {
     fontSize: FONTS.sizes.sm,
     fontFamily: FONTS.body,
-    color: c.textMuted,
+    color: c.textSecondary,
   },
   divider: {
     height: 1,

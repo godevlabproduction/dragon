@@ -1,20 +1,23 @@
 /**
- * FriendsScreen — two segments (DM threads live in MessagesScreen):
- *   Пријатели — accepted friends + user search
- *   Барања    — incoming (accept/decline) and outgoing (cancel) requests
+ * FriendsScreen · two segments (DM threads live in MessagesScreen):
+ *   Пријатели · accepted friends + user search
+ *   Барања    · incoming (accept/decline) and outgoing (cancel) requests
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { ArrowLeft, MessageCircle, Check, X, UserPlus, Clock } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary, ChipTabs, SearchBar } from '../../components/ui';
+import { ScreenContainer, ScreenErrorBoundary, ChipTabs, SearchBar, SkeletonRows } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
+import { useToast } from '../../components/common';
 import { useFriends } from '../../hooks/useFriends';
 import { PublicProfile } from '../../types/social';
-import { FONTS } from '../../utils/constants';
+import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 const SEGMENTS = ['Пријатели', 'Барања'];
 
@@ -46,12 +49,9 @@ const FriendsContent: React.FC = () => {
   const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
 
-  useFocusEffect(
-    useCallback(() => {
-      refetch();
-    }, [refetch])
-  );
+  useFocusRefetch(refetch);
 
   const handleSearch = async (q: string) => {
     setQuery(q);
@@ -62,21 +62,106 @@ const FriendsContent: React.FC = () => {
     }
   };
 
-  const handleSendRequest = async (userId: string) => {
-    const result = await sendRequest(userId);
-    if (result.success) {
-      setRequestedIds(prev => new Set(prev).add(userId));
-    }
-  };
+  const handleSendRequest = React.useCallback(
+    async (userId: string) => {
+      const result = await sendRequest(userId);
+      if (result.success) {
+        setRequestedIds(prev => new Set(prev).add(userId));
+      } else {
+        toast.error(result.error || 'Барањето не е испратено.');
+      }
+    },
+    [sendRequest, toast]
+  );
 
-  const friendIds = new Set(friends.map(f => f.profile?.id));
-  const pendingIds = new Set(
-    [...incoming, ...outgoing].map(f => f.profile?.id)
+  const handleAcceptRequest = React.useCallback(
+    async (friendshipId: string) => {
+      const result = await acceptRequest(friendshipId);
+      if (!result.success) toast.error(result.error || 'Прифаќањето не успеа.');
+    },
+    [acceptRequest, toast]
+  );
+
+  const handleRemoveFriendship = React.useCallback(
+    async (friendshipId: string) => {
+      const result = await removeFriendship(friendshipId);
+      if (!result.success) toast.error(result.error || 'Дејството не успеа.');
+    },
+    [removeFriendship, toast]
+  );
+
+  // Stable derivations so the FlatList data identity doesn't churn (P26).
+  const friendIds = React.useMemo(() => new Set(friends.map(f => f.profile?.id)), [friends]);
+  const pendingIds = React.useMemo(
+    () => new Set([...incoming, ...outgoing].map(f => f.profile?.id)),
+    [incoming, outgoing]
+  );
+  const friendProfiles = React.useMemo(
+    () => friends.map(f => f.profile!).filter(Boolean),
+    [friends]
+  );
+
+  const renderFriendItem = React.useCallback(
+    ({ item }: { item: PublicProfile }) => {
+      const isSearch = query.trim().length >= 2;
+      const isFriend = friendIds.has(item.id);
+      const isPending = pendingIds.has(item.id) || requestedIds.has(item.id);
+      return (
+        <TouchableOpacity
+          style={styles.row}
+          activeOpacity={0.75}
+          onPress={() => navigation.navigate('MiniProfile', { userId: item.id })}
+        >
+          <Avatar imageUrl={item.avatar_url} initials={initialsOf(item)} size={46} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowName} numberOfLines={1}>
+              {displayName(item)}
+            </Text>
+            <Text style={styles.rowSub} numberOfLines={1}>
+              @{item.username}
+            </Text>
+          </View>
+          {isSearch ? (
+            isFriend ? (
+              <Text style={styles.statusLabel}>Пријатели</Text>
+            ) : isPending ? (
+              <View style={styles.pendingChip}>
+                <Clock size={13} color={colors.textMuted} />
+                <Text style={styles.pendingText}>Испратено</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.addButton}
+                onPress={() => handleSendRequest(item.id)}
+                hitSlop={6}
+              >
+                <UserPlus size={16} color={colors.primaryLight} />
+                <Text style={styles.addButtonText}>Додади</Text>
+              </TouchableOpacity>
+            )
+          ) : (
+            <TouchableOpacity
+              style={styles.messageButton}
+              onPress={() =>
+                navigation.navigate('DmChat', {
+                  otherUserId: item.id,
+                  otherName: displayName(item),
+                })
+              }
+              hitSlop={6}
+            >
+              <MessageCircle size={18} color={colors.primary} />
+            </TouchableOpacity>
+          )}
+        </TouchableOpacity>
+      );
+    },
+    [query, friendIds, pendingIds, requestedIds, navigation, styles, colors, handleSendRequest]
   );
 
   const renderFriends = () => (
     <FlatList
-      data={query.trim().length >= 2 ? results : friends.map(f => f.profile!).filter(Boolean)}
+      data={query.trim().length >= 2 ? results : friendProfiles}
       keyExtractor={item => item.id}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
@@ -90,75 +175,65 @@ const FriendsContent: React.FC = () => {
         />
       }
       ListEmptyComponent={
-        <View style={styles.empty}>
-          <UserPlus size={28} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>
-            {query.trim().length >= 2
-              ? 'Нема резултати'
-              : loading
-                ? 'Вчитување...'
-                : 'Сè уште немате пријатели'}
+        loading && query.trim().length < 2 ? (
+          <SkeletonRows count={6} />
+        ) : (
+          <EmptyState
+            iconElement={<UserPlus size={30} color={colors.textMuted} />}
+            title={query.trim().length >= 2 ? 'Нема резултати' : 'Сè уште немате пријатели'}
+            description="Пребарајте корисници по корисничко име и испратете барање."
+          />
+        )
+      }
+      renderItem={renderFriendItem}
+    />
+  );
+
+  const renderRequestItem = React.useCallback(
+    ({ item }: { item: (typeof incoming)[number] & { direction: 'incoming' | 'outgoing' } }) => (
+      <TouchableOpacity
+        style={styles.row}
+        activeOpacity={0.75}
+        onPress={() => navigation.navigate('MiniProfile', { userId: item.profile?.id })}
+      >
+        <Avatar imageUrl={item.profile?.avatar_url} initials={initialsOf(item.profile)} size={46} />
+        <View style={styles.rowText}>
+          <Text style={styles.rowName} numberOfLines={1}>
+            {displayName(item.profile)}
           </Text>
-          <Text style={styles.emptySubtitle}>
-            Пребарајте корисници по корисничко име и испратете барање.
+          <Text style={styles.rowSub}>
+            {item.direction === 'incoming' ? 'Ви испрати барање' : 'Чека одговор'}
           </Text>
         </View>
-      }
-      renderItem={({ item }) => {
-        const isSearch = query.trim().length >= 2;
-        const isFriend = friendIds.has(item.id);
-        const isPending = pendingIds.has(item.id) || requestedIds.has(item.id);
-        return (
+        {item.direction === 'incoming' ? (
+          <View style={styles.requestActions}>
+            <TouchableOpacity
+              style={styles.acceptButton}
+              onPress={() => handleAcceptRequest(item.id)}
+              hitSlop={6}
+            >
+              <Check size={18} color={colors.onPrimary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.declineButton}
+              onPress={() => handleRemoveFriendship(item.id)}
+              hitSlop={6}
+            >
+              <X size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        ) : (
           <TouchableOpacity
-            style={styles.row}
-            activeOpacity={0.75}
-            onPress={() => navigation.navigate('MiniProfile', { userId: item.id })}
+            style={styles.declineButton}
+            onPress={() => handleRemoveFriendship(item.id)}
+            hitSlop={6}
           >
-            <Avatar imageUrl={item.avatar_url} initials={initialsOf(item)} size={46} />
-            <View style={styles.rowText}>
-              <Text style={styles.rowName} numberOfLines={1}>
-                {displayName(item)}
-              </Text>
-              <Text style={styles.rowSub} numberOfLines={1}>
-                @{item.username}
-              </Text>
-            </View>
-            {isSearch ? (
-              isFriend ? (
-                <Text style={styles.statusLabel}>Пријатели</Text>
-              ) : isPending ? (
-                <View style={styles.pendingChip}>
-                  <Clock size={13} color={colors.textMuted} />
-                  <Text style={styles.pendingText}>Испратено</Text>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.addButton}
-                  onPress={() => handleSendRequest(item.id)}
-                  hitSlop={6}
-                >
-                  <UserPlus size={16} color={colors.primaryLight} />
-                  <Text style={styles.addButtonText}>Додади</Text>
-                </TouchableOpacity>
-              )
-            ) : (
-              <TouchableOpacity
-                style={styles.messageButton}
-                onPress={() =>
-                  navigation.navigate('DmChat', {
-                    otherUserId: item.id,
-                    otherName: displayName(item),
-                  })
-                }
-                hitSlop={6}
-              >
-                <MessageCircle size={18} color={colors.primary} />
-              </TouchableOpacity>
-            )}
+            <X size={18} color={colors.textSecondary} />
           </TouchableOpacity>
-        );
-      }}
-    />
+        )}
+      </TouchableOpacity>
+    ),
+    [styles, colors, navigation, handleAcceptRequest, handleRemoveFriendship]
   );
 
   const renderRequests = () => (
@@ -171,57 +246,13 @@ const FriendsContent: React.FC = () => {
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.listContent}
       ListEmptyComponent={
-        <View style={styles.empty}>
-          <Clock size={28} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>Нема барања</Text>
-          <Text style={styles.emptySubtitle}>
-            Барањата за пријателство ќе се појават тука.
-          </Text>
-        </View>
+        <EmptyState
+          iconElement={<Clock size={30} color={colors.textMuted} />}
+          title="Нема барања"
+          description="Барањата за пријателство ќе се појават тука."
+        />
       }
-      renderItem={({ item }) => (
-        <TouchableOpacity
-          style={styles.row}
-          activeOpacity={0.75}
-          onPress={() => navigation.navigate('MiniProfile', { userId: item.profile?.id })}
-        >
-          <Avatar imageUrl={item.profile?.avatar_url} initials={initialsOf(item.profile)} size={46} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowName} numberOfLines={1}>
-              {displayName(item.profile)}
-            </Text>
-            <Text style={styles.rowSub}>
-              {item.direction === 'incoming' ? 'Ви испрати барање' : 'Чека одговор'}
-            </Text>
-          </View>
-          {item.direction === 'incoming' ? (
-            <View style={styles.requestActions}>
-              <TouchableOpacity
-                style={styles.acceptButton}
-                onPress={() => acceptRequest(item.id)}
-                hitSlop={6}
-              >
-                <Check size={18} color={colors.onPrimary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.declineButton}
-                onPress={() => removeFriendship(item.id)}
-                hitSlop={6}
-              >
-                <X size={18} color={colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity
-              style={styles.declineButton}
-              onPress={() => removeFriendship(item.id)}
-              hitSlop={6}
-            >
-              <X size={18} color={colors.textSecondary} />
-            </TouchableOpacity>
-          )}
-        </TouchableOpacity>
-      )}
+      renderItem={renderRequestItem}
     />
   );
 
@@ -300,6 +331,12 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.lg,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.sm,
     paddingVertical: 10,
   },
   rowText: {
@@ -354,9 +391,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: 'rgba(56,189,248,0.12)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
   },
   addButtonText: {
     fontFamily: FONTS.bodyMedium,
@@ -387,26 +424,5 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderColor: c.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 30,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginTop: 12,
-  },
-  emptySubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
-    textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 20,
   },
 });

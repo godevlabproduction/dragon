@@ -1,7 +1,7 @@
 /**
  * WorkoutExecutionScreen
  *
- * Log sets, reps, and weights during workout — one set at a time with a
+ * Log sets, reps, and weights during workout · one set at a time with a
  * rest timer between sets. All data-persistence logic (fetchWorkout,
  * exerciseLogs state, updateSet, handleComplete, saveWorkoutLog, and the
  * `workout_logs` / `workout_log_exercises` supabase writes) is unchanged
@@ -17,7 +17,6 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Alert,
   ActivityIndicator,
   Modal,
 } from 'react-native';
@@ -26,6 +25,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import {
   X,
+  Zap,
   Play,
   Pause,
   Plus,
@@ -37,20 +37,29 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { supabase } from '../../services/supabase';
+import { queueOfflineAction, isOnline } from '../../services/offline';
+import {
+  saveSession,
+  loadSession,
+  clearSession,
+  SavedWorkoutSession,
+} from '../../services/workoutSession';
 import { useAuthContext } from '../../contexts/AuthContext';
-import { LoadingSpinner, CircularProgress } from '../../components/common';
-import { FONTS, SPACING, WORKOUT_REST_DEFAULT, WORKOUT_TIMER_INTERVAL } from '../../utils/constants';
+import { LoadingSpinner, CircularProgress, Button, IconButton, ConfirmSheet, useToast } from '../../components/common';
+import { FONTS, SPACING, WORKOUT_REST_DEFAULT, WORKOUT_TIMER_INTERVAL, BORDER_RADIUS } from '../../utils/constants';
+import { hapticSelect, hapticSuccess } from '../../utils/haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import { AmbientBackground, GlassSheet } from '../../components/ui/Glass';
 import { usePrs } from '../../hooks/useExerciseHistory';
 import { PrRecord } from '../../types/database';
 import { ShareCard } from '../../types/cards';
-import { ShareSheet } from '../../components/social/ShareSheet';
 
 type RouteParams = {
   WorkoutExecution: {
-    workoutId: string;
+    workoutId?: string;
+    workoutName?: string;
+    adhoc?: boolean;
   };
 };
 
@@ -60,6 +69,15 @@ interface SetLog {
   set: number;
   weight_kg: number;
   reps: number;
+  /**
+   * True only once the client has explicitly confirmed this set (pressed
+   * "Следна серија" past it). weight_kg/reps alone can't signal completion
+   * because they're pre-filled from the trainer's prescription as a
+   * starting suggestion — without this flag, a prescribed-but-never-touched
+   * set (or a whole skipped exercise) would look identical to a genuinely
+   * completed one.
+   */
+  done: boolean;
 }
 
 interface SummaryPr {
@@ -72,9 +90,117 @@ interface SummaryPr {
 interface WorkoutSummary {
   durationMin: number;
   exercisesCount: number;
-  totalKg: number;
+  setsCount: number;
   prs: SummaryPr[];
 }
+
+/** Set-count bounds for adhoc exercises: 1–50 (stepper walks 1-by-1, typing allows more). */
+const clampSets = (n: number) => Math.min(50, Math.max(1, n));
+
+/** First number in a per-set reps target ("8-10" → 8, "10" → 10, "AMRAP" → null). */
+const leadingNumber = (text: string | null | undefined): number | null => {
+  if (!text) return null;
+  const match = text.match(/\d+/);
+  return match ? Number(match[0]) : null;
+};
+
+/**
+ * Compares what was actually logged against the trainer's per-set
+ * prescription (set_details) and builds a coach_report ShareCard, one entry
+ * per exercise that had a prescription. Returns null when the workout
+ * carries no prescriptions at all (nothing to compare, so nothing to send).
+ */
+const buildWorkoutReport = (
+  workout: any,
+  exerciseLogs: { [exerciseId: string]: SetLog[] },
+  durationMin: number
+): any | null => {
+  if (!workout?.workout_exercises) return null;
+  const exercises: any[] = [];
+
+  for (const we of workout.workout_exercises) {
+    const setDetails: any[] = we.set_details || [];
+    if (!setDetails.length) continue;
+    const logs = exerciseLogs[we.exercise?.id] || [];
+    const loggedSets = logs.filter((s) => s.done);
+    if (!loggedSets.length) continue;
+
+    let weightDeltaSum = 0;
+    let weightDeltaCount = 0;
+    let repsDeltaSum = 0;
+    let repsDeltaCount = 0;
+    logs.forEach((s, i) => {
+      if (!s.done) return;
+      const target = setDetails[i];
+      if (!target) return;
+      if (target.weight_kg != null && s.weight_kg > 0) {
+        weightDeltaSum += s.weight_kg - target.weight_kg;
+        weightDeltaCount += 1;
+      }
+      const targetReps = leadingNumber(target.reps);
+      if (targetReps != null && s.reps > 0) {
+        repsDeltaSum += s.reps - targetReps;
+        repsDeltaCount += 1;
+      }
+    });
+
+    exercises.push({
+      name: we.exercise?.name_mk || 'Вежба',
+      sets_logged: loggedSets.length,
+      sets_total: we.sets,
+      weight_delta_kg: weightDeltaCount > 0 ? Math.round((weightDeltaSum / weightDeltaCount) * 10) / 10 : null,
+      reps_delta: repsDeltaCount > 0 ? Math.round((repsDeltaSum / repsDeltaCount) * 10) / 10 : null,
+    });
+  }
+
+  if (!exercises.length) return null;
+  return {
+    type: 'coach_report',
+    v: 1,
+    workout_name: workout.name,
+    date: new Date().toISOString(),
+    duration_min: durationMin,
+    exercises,
+  };
+};
+
+/** Best-effort: find (or create) the client's conversation with the trainer
+ * and drop the completion report in as a rich, tappable card (same
+ * ShareCard mechanism as workout/PR shares) rather than a text wall. Never
+ * throws · a messaging hiccup must not block the workout summary showing. */
+const notifyCoachOfCompletion = async (userId: string, reportCard: any) => {
+  try {
+    let conv: { id: string; trainer_id: string } | null = null;
+    const { data: existing } = await supabase
+      .from('conversations')
+      .select('id, trainer_id')
+      .eq('user_id', userId)
+      .maybeSingle();
+    conv = existing as { id: string; trainer_id: string } | null;
+
+    if (!conv) {
+      const { data: trainer } = await supabase.from('profiles').select('id').eq('is_trainer', true).limit(1).single();
+      if (!trainer) return;
+      const { data: created } = await supabase
+        .from('conversations')
+        .insert({ user_id: userId, trainer_id: trainer.id })
+        .select('id, trainer_id')
+        .single();
+      conv = created as { id: string; trainer_id: string } | null;
+    }
+    if (!conv) return;
+
+    await supabase.from('messages').insert({
+      conversation_id: conv.id,
+      sender_id: userId,
+      recipient_id: conv.trainer_id,
+      content: '',
+      card: reportCard,
+    });
+  } catch (err) {
+    console.error('❌ Error notifying coach of workout completion:', err);
+  }
+};
 
 const formatRestTime = (totalSeconds: number): string => {
   const mins = Math.floor(totalSeconds / 60);
@@ -82,31 +208,149 @@ const formatRestTime = (totalSeconds: number): string => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
+/**
+ * RestCountdown (P37) · owns the per-second interval and its own countdown
+ * state so the ticking no longer re-renders the whole execution screen.
+ * The parent only starts it (mount) and reacts to onDone / skip.
+ */
+interface RestCountdownProps {
+  total: number;
+  onDone: () => void;
+  styles: ReturnType<typeof makeStyles>;
+  colors: AppColors;
+}
+
+const RestCountdown: React.FC<RestCountdownProps> = React.memo(
+  ({ total, onDone, styles, colors }) => {
+    const [seconds, setSeconds] = useState(total);
+    const [paused, setPaused] = useState(false);
+
+    useEffect(() => {
+      setSeconds(total);
+      setPaused(false);
+    }, [total]);
+
+    useEffect(() => {
+      if (paused) return;
+      const id = setInterval(() => {
+        setSeconds((s) => (s <= 1 ? 0 : s - 1));
+      }, WORKOUT_TIMER_INTERVAL);
+      return () => clearInterval(id);
+    }, [paused]);
+
+    useEffect(() => {
+      if (seconds === 0) onDone();
+    }, [seconds, onDone]);
+
+    return (
+      <View style={styles.restCard}>
+        <Text style={styles.restLabel}>ВРЕМЕ ЗА ОДМОР</Text>
+        <CircularProgress
+          value={seconds}
+          maxValue={Math.max(total, 1)}
+          size={160}
+          strokeWidth={6}
+          colors={[colors.primary]}
+          style={styles.restRing}
+        >
+          <Text style={styles.restTimerText}>{formatRestTime(seconds)}</Text>
+        </CircularProgress>
+
+        <View style={styles.restControls}>
+          <TouchableOpacity
+            style={styles.restRoundButton}
+            onPress={() => setSeconds((s) => Math.max(0, s - 10))}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.restRoundText}>-10с</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.restPauseButton}
+            onPress={() => setPaused((p) => !p)}
+            activeOpacity={0.7}
+          >
+            {paused ? (
+              <Play size={18} color={colors.text} />
+            ) : (
+              <Pause size={18} color={colors.text} />
+            )}
+            <Text style={styles.restPauseText}>
+              {paused ? 'ПРОДОЛЖИ' : 'ПАУЗА'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.restRoundButton}
+            onPress={() => setSeconds((s) => Math.max(0, s + 10))}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.restRoundText}>+10с</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+);
+
 const WorkoutExecutionScreen: React.FC = () => {
   const route = useRoute<WorkoutExecutionRouteProp>();
   const navigation = useNavigation();
   const { user } = useAuthContext();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
-  const { workoutId } = route.params;
+  const toast = useToast();
+  const { workoutId, adhoc } = route.params;
 
   const [workout, setWorkout] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+
+  const addAdhocExercise = (exercise: any, sets: number) => {
+    hapticSelect();
+    setWorkout((prev: any) => {
+      const already = (prev?.workout_exercises ?? []).some((we: any) => we.exercise.id === exercise.id);
+      if (already) return prev;
+      const we = {
+        id: `adhoc-${exercise.id}`,
+        exercise_id: exercise.id,
+        sets,
+        reps: '10',
+        rest_seconds: 90,
+        order_index: (prev?.workout_exercises?.length ?? 0) + 1,
+        exercise,
+      };
+      return { ...prev, workout_exercises: [...(prev?.workout_exercises ?? []), we] };
+    });
+    setExerciseLogs(prev => ({
+      ...prev,
+      [exercise.id]: prev[exercise.id] ?? Array.from({ length: sets }, (_, i) => ({ set: i + 1, weight_kg: 0, reps: 0, done: false })),
+    }));
+  };
+
+  const openPicker = () => {
+    (navigation as any).navigate('AdhocExercisePicker', {
+      addedExerciseIds: (workout?.workout_exercises ?? []).map((we: any) => we.exercise.id),
+      initialSets: 3,
+      onPick: addAdhocExercise,
+    });
+  };
   const [exerciseLogs, setExerciseLogs] = useState<{
     [exerciseId: string]: SetLog[];
   }>({});
   const [saving, setSaving] = useState(false);
-  const [startTime] = useState(new Date().toISOString());
-  // Hint text per exercise id, e.g. "Минатиот пат: 80кг × 8" — purely
+  // Settable so a restored session keeps its original start time (duration
+  // math and the saved started_at both read from here).
+  const [startTime, setStartTime] = useState(new Date().toISOString());
+  // Hint text per exercise id, e.g. "Минатиот пат: 80кг × 8" · purely
   // presentational, does not affect what gets saved.
   const [lastSessionHints, setLastSessionHints] = useState<{
     [exerciseId: string]: string;
   }>({});
 
-  // --- Post-workout summary + PR detection (presentation only — none of
+  // --- Post-workout summary + PR detection (presentation only · none of
   // this affects the workout_logs / workout_log_exercises writes above).
   const { prs, loading: prsLoading } = usePrs();
-  // Baseline PRs as they stood *before* this workout's save — captured once
+  // Baseline PRs as they stood *before* this workout's save · captured once
   // from the first successful `prs` load and never touched again, so a
   // refetch triggered after saveWorkoutLog can't make every top set look
   // like a "new" PR. `baselineLoaded` flips true on that first load even if
@@ -116,7 +360,6 @@ const WorkoutExecutionScreen: React.FC = () => {
   const prsByExercise = useRef<Map<string, PrRecord>>(new Map());
   const baselineLoaded = useRef(false);
   const [summary, setSummary] = useState<WorkoutSummary | null>(null);
-  const [shareSheetVisible, setShareSheetVisible] = useState(false);
 
   useEffect(() => {
     if (!prsLoading && !baselineLoaded.current) {
@@ -127,13 +370,14 @@ const WorkoutExecutionScreen: React.FC = () => {
 
   // --- Visual/navigation-only state: which set is currently on screen and
   // the rest timer that runs between sets. None of this affects what gets
-  // written to workout_logs — that still comes entirely from exerciseLogs.
+  // written to workout_logs · that still comes entirely from exerciseLogs.
   const [currentWeIndex, setCurrentWeIndex] = useState(0);
   const [currentSetIndex, setCurrentSetIndex] = useState(0);
   const [restActive, setRestActive] = useState(false);
-  const [restPaused, setRestPaused] = useState(false);
-  const [restSeconds, setRestSeconds] = useState(0);
   const [restTotal, setRestTotal] = useState(0);
+  // Bumped on every rest start so RestCountdown remounts with a fresh count
+  // even when two consecutive sets share the same rest duration.
+  const [restNonce, setRestNonce] = useState(0);
   // Inline typed entry for the big reps/weight values (fix #2)
   const [editingField, setEditingField] = useState<'reps' | 'weight_kg' | null>(null);
   const [editingValue, setEditingValue] = useState('');
@@ -145,24 +389,183 @@ const WorkoutExecutionScreen: React.FC = () => {
     advancingRef.current = false;
   }, [currentWeIndex, currentSetIndex]);
 
+  // --- Exit guard (fix: back must not silently discard a session). Any set
+  // with logged data · or an adhoc session that already has exercises -
+  // requires an explicit "Отфрли" before the screen may be removed. Covers
+  // the header ✕, Android hardware back, and gesture pops alike via the
+  // navigation 'beforeRemove' listener.
+  const [exitConfirm, setExitConfirm] = useState(false);
+  const hasLoggedData = React.useMemo(
+    () => Object.values(exerciseLogs).some((sets) => sets.some((set) => set.done)),
+    [exerciseLogs]
+  );
+  const sessionDirty =
+    hasLoggedData || (!!adhoc && (workout?.workout_exercises?.length ?? 0) > 0);
+  const sessionDirtyRef = useRef(sessionDirty);
   useEffect(() => {
-    fetchWorkout();
+    sessionDirtyRef.current = sessionDirty;
+  }, [sessionDirty]);
+  const allowLeaveRef = useRef(false);
+  const pendingLeaveActionRef = useRef<any>(null);
+  // Flips true once the session ends (saved or abandoned) · blocks any
+  // still-pending debounced autosave from resurrecting a cleared session.
+  const sessionClosedRef = useRef(false);
+
+  useEffect(() => {
+    const unsubscribe = (navigation as any).addListener('beforeRemove', (e: any) => {
+      if (allowLeaveRef.current || !sessionDirtyRef.current) return;
+      e.preventDefault();
+      pendingLeaveActionRef.current = e.data.action;
+      setExitConfirm(true);
+    });
+    return unsubscribe;
+  }, [navigation]);
+
+  const confirmExit = () => {
+    setExitConfirm(false);
+    allowLeaveRef.current = true;
+    // Confirmed abandon · the persisted session must not offer a resume.
+    sessionClosedRef.current = true;
+    clearSession();
+    const action = pendingLeaveActionRef.current;
+    pendingLeaveActionRef.current = null;
+    if (action) {
+      (navigation as any).dispatch(action);
+    } else {
+      navigation.goBack();
+    }
+  };
+
+  // --- Adhoc session editing: pending confirmations for destructive edits
+  // (removing an exercise / trimming sets that already carry logged data).
+  const [removeConfirm, setRemoveConfirm] = useState<{
+    weId: string;
+    exerciseId: string;
+    name: string;
+  } | null>(null);
+  const [trimConfirm, setTrimConfirm] = useState<{
+    weId: string;
+    exerciseId: string;
+    newCount: number;
+  } | null>(null);
+
+  // Applies a new set count to one exercise: workout_exercises.sets drives
+  // the "Сет X од Y" math, exerciseLogs drives what gets saved · both must
+  // grow/shrink together, and the on-screen set index must stay in range.
+  const applySetCount = (weId: string, exerciseId: string, newCount: number) => {
+    setWorkout((prev: any) => ({
+      ...prev,
+      workout_exercises: (prev?.workout_exercises ?? []).map((we: any) =>
+        we.id === weId ? { ...we, sets: newCount } : we
+      ),
+    }));
+    setExerciseLogs((prev) => {
+      const cur = prev[exerciseId] ?? [];
+      const next =
+        cur.length >= newCount
+          ? cur.slice(0, newCount)
+          : [
+              ...cur,
+              ...Array.from({ length: newCount - cur.length }, (_, i) => ({
+                set: cur.length + i + 1,
+                weight_kg: 0,
+                reps: 0,
+                done: false,
+              })),
+            ];
+      return { ...prev, [exerciseId]: next };
+    });
+    setCurrentSetIndex((i) => Math.min(i, newCount - 1));
+  };
+
+  // Rebuilds the full session (exercises, logged sets, pointer, start time)
+  // from the persisted snapshot · no refetch needed, so resume works offline.
+  const restoreFromSession = (saved: SavedWorkoutSession) => {
+    setWorkout({
+      id: saved.workoutId,
+      name: saved.workoutName,
+      workout_exercises: saved.exercises ?? [],
+    });
+    // Defensive: a session saved before the `done` flag existed won't have
+    // it in storage · treat any such set as not-yet-confirmed rather than
+    // letting `undefined` silently pass truthiness checks as "done".
+    const restoredLogs: { [exerciseId: string]: SetLog[] } = {};
+    for (const [exerciseId, sets] of Object.entries(saved.exerciseLogs ?? {})) {
+      restoredLogs[exerciseId] = sets.map((s) => ({ ...s, done: !!s.done }));
+    }
+    setExerciseLogs(restoredLogs);
+    setStartTime(saved.startedAt);
+    setCurrentWeIndex(saved.currentWeIndex ?? 0);
+    setCurrentSetIndex(saved.currentSetIndex ?? 0);
+    setLoading(false);
+    toast.info('Тренингот е продолжен каде што застана');
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      // Session survival: a saved unfinished session (<12h) that matches this
+      // route (same workoutId, or both adhoc) restores silently. A saved
+      // session for a DIFFERENT workout stays untouched on disk.
+      const saved = await loadSession();
+      if (cancelled) return;
+      const matches =
+        !!saved && (adhoc ? saved.adhoc : !saved.adhoc && saved.workoutId === workoutId);
+      if (matches && saved) {
+        restoreFromSession(saved);
+        return;
+      }
+      if (adhoc) {
+        // Free workout: start from an empty session; exercises get added live.
+        setWorkout({ id: null, name: 'Слободен тренинг', workout_exercises: [] });
+        setExerciseLogs({});
+        setLoading(false);
+        return;
+      }
+      fetchWorkout();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [workoutId]);
 
-  // Rest timer countdown
+  // Debounced session autosave (~500ms) · fires on set completion/edits,
+  // exercise add/remove, sets-count changes, and pointer moves. Gated on
+  // sessionDirty so a pristine open never overwrites another saved session.
   useEffect(() => {
-    if (!restActive || restPaused) return;
-    const id = setInterval(() => {
-      setRestSeconds((s) => (s <= 1 ? 0 : s - 1));
-    }, WORKOUT_TIMER_INTERVAL);
-    return () => clearInterval(id);
-  }, [restActive, restPaused]);
+    if (loading || sessionClosedRef.current || !sessionDirty || !workout) return;
+    const id = setTimeout(() => {
+      if (sessionClosedRef.current) return;
+      saveSession({
+        workoutId: adhoc ? null : workoutId ?? null,
+        workoutName: workout.name ?? 'Тренинг',
+        adhoc: !!adhoc,
+        startedAt: startTime,
+        savedAt: Date.now(),
+        exercises: workout.workout_exercises ?? [],
+        exerciseLogs,
+        currentWeIndex,
+        currentSetIndex,
+      });
+    }, 500);
+    return () => clearTimeout(id);
+  }, [
+    loading,
+    sessionDirty,
+    workout,
+    exerciseLogs,
+    currentWeIndex,
+    currentSetIndex,
+    startTime,
+    adhoc,
+    workoutId,
+  ]);
 
-  useEffect(() => {
-    if (restActive && restSeconds === 0) {
-      setRestActive(false);
-    }
-  }, [restSeconds, restActive]);
+  // The countdown itself (interval + seconds state) lives inside the
+  // memoized RestCountdown child; the parent only mounts/unmounts it.
+  const handleRestDone = React.useCallback(() => {
+    setRestActive(false);
+  }, []);
 
   const fetchWorkout = async () => {
     try {
@@ -184,22 +587,31 @@ const WorkoutExecutionScreen: React.FC = () => {
 
       setWorkout(data);
 
-      // Initialize exercise logs
+      // Initialize exercise logs · pre-fill weight/reps from the trainer's
+      // per-set prescription (set_details) when given, as a starting
+      // suggestion. Overwritten below by the client's own last-session
+      // numbers where those exist, since real progress outranks the plan.
       const initialLogs: { [key: string]: SetLog[] } = {};
+      // exercise_id -> per-set trainer prescription, so the last-session
+      // merge below can tell "the coach specifically set this" apart from
+      // "nothing was prescribed" and never silently overwrite the former.
+      const prescribedByExercise: { [exerciseId: string]: any[] } = {};
       data.workout_exercises.forEach((we: any) => {
+        prescribedByExercise[we.exercise.id] = we.set_details || [];
         initialLogs[we.exercise.id] = Array.from(
           { length: we.sets },
           (_, i) => ({
             set: i + 1,
-            weight_kg: 0,
-            reps: 0,
+            weight_kg: we.set_details?.[i]?.weight_kg ?? 0,
+            reps: leadingNumber(we.set_details?.[i]?.reps) ?? 0,
+            done: false,
           })
         );
       });
       setExerciseLogs(initialLogs);
 
       // Pre-fill from the user's most recent completed session of this same
-      // workout. Best-effort only — any failure here silently falls back to
+      // workout. Best-effort only · any failure here silently falls back to
       // the zeroed-out initialLogs above and never affects what gets saved.
       try {
         const { data: lastLog } = await supabase
@@ -224,20 +636,27 @@ const WorkoutExecutionScreen: React.FC = () => {
               lastExercises.forEach((le: any) => {
                 const prevSets = updated[le.exercise_id];
                 const lastSets: SetLog[] = le.sets_completed || [];
+                const prescribed = prescribedByExercise[le.exercise_id] || [];
                 if (prevSets && lastSets.length > 0) {
                   updated[le.exercise_id] = prevSets.map((s, i) => {
                     const match =
                       lastSets.find((ls: any) => ls.set === s.set) ||
                       lastSets[i];
                     if (!match) return s;
+                    // The trainer's own prescription for THIS set wins over
+                    // whatever the client happened to log last time · it's
+                    // a deliberate current instruction, not a stale guess.
+                    const setPrescription = prescribed[i];
+                    const hasPrescribedWeight = setPrescription?.weight_kg != null;
+                    const hasPrescribedReps = !!setPrescription?.reps;
                     return {
                       ...s,
                       weight_kg:
-                        typeof match.weight_kg === 'number'
+                        !hasPrescribedWeight && typeof match.weight_kg === 'number'
                           ? match.weight_kg
                           : s.weight_kg,
                       reps:
-                        typeof match.reps === 'number' ? match.reps : s.reps,
+                        !hasPrescribedReps && typeof match.reps === 'number' ? match.reps : s.reps,
                     };
                   });
                 }
@@ -257,10 +676,11 @@ const WorkoutExecutionScreen: React.FC = () => {
           }
         }
       } catch (prefillError) {
-        // Silent fallback — keep the zeroed-out initialLogs already set.
+        // Silent fallback · keep the zeroed-out initialLogs already set.
       }
     } catch (error) {
-      Alert.alert('Грешка', 'Неуспешно вчитување на тренингот.');
+      toast.error('Неуспешно вчитување на тренингот. Обидете се повторно.');
+      allowLeaveRef.current = true;
       navigation.goBack();
     } finally {
       setLoading(false);
@@ -285,28 +705,29 @@ const WorkoutExecutionScreen: React.FC = () => {
     });
   };
 
-  const handleComplete = async () => {
-    // Check if at least some sets are logged
-    const hasAnyLogs = Object.values(exerciseLogs).some((sets) =>
-      sets.some((set) => set.weight_kg > 0 || set.reps > 0)
-    );
+  /** Explicitly confirm a set as done · the only thing that should ever flip this flag. */
+  const markSetDone = (exerciseId: string, setIndex: number) => {
+    setExerciseLogs((prev) => {
+      const sets = prev[exerciseId];
+      if (!sets || !sets[setIndex] || sets[setIndex].done) return prev;
+      const updated = { ...prev };
+      updated[exerciseId] = sets.map((s, i) => (i === setIndex ? { ...s, done: true } : s));
+      return updated;
+    });
+  };
 
-    if (!hasAnyLogs) {
-      Alert.alert(
-        'Предупредување',
-        'Немате забележано сетови. Дали сте сигурни дека сакате да завршите?',
-        [
-          { text: 'Откажи', style: 'cancel' },
-          { text: 'Заврши', onPress: saveWorkoutLog },
-        ]
-      );
+  const handleComplete = async () => {
+    // An empty workout must not be saveable · require at least one set with
+    // logged reps or weight (fix: the old Alert path allowed saving nothing).
+    if (!hasLoggedData) {
+      toast.error('Забележете барем една серија пред да завршите.');
       return;
     }
 
     saveWorkoutLog();
   };
 
-  // Lookup against this screen's already-loaded exercise list — no extra
+  // Lookup against this screen's already-loaded exercise list · no extra
   // fetch needed since `workout.workout_exercises` carries the joined
   // `exercise` row for every exercise in this workout.
   const exerciseNameById = (exerciseId: string): string => {
@@ -321,35 +742,56 @@ const WorkoutExecutionScreen: React.FC = () => {
 
     try {
       // Create workout log
+      const logPayload = {
+        user_id: user?.id,
+        workout_id: adhoc ? null : workoutId,
+        started_at: startTime,
+        completed_at: new Date().toISOString(),
+      };
       const { data: workoutLog, error: logError } = await supabase
         .from('workout_logs')
-        .insert({
-          user_id: user?.id,
-          workout_id: workoutId,
-          started_at: startTime,
-          completed_at: new Date().toISOString(),
-        })
+        .insert(logPayload)
         .select()
         .single();
 
-      if (logError) throw logError;
+      let queuedOffline = false;
+      if (logError) {
+        // No network → queue for the offline sync service and proceed to the
+        // summary as a success. A genuine server error while online is NOT
+        // queued · it surfaces so the user can retry.
+        const online = await isOnline();
+        if (online) {
+          toast.error('Неуспешно зачувување на тренингот. Обидете се повторно.');
+          return;
+        }
+        await queueOfflineAction('workout_log', logPayload);
+        queuedOffline = true;
+        toast.info('Нема интернет · тренингот ќе се зачува автоматски');
+      }
 
-      // Create exercise logs
-      for (const [exerciseId, sets] of Object.entries(exerciseLogs)) {
-        const completedSets = sets.filter(
-          (set) => set.weight_kg > 0 || set.reps > 0
-        );
+      // Create exercise logs (only when the log row itself was written now).
+      if (!queuedOffline && workoutLog) {
+        let exerciseInsertFailed = false;
+        for (const [exerciseId, sets] of Object.entries(exerciseLogs)) {
+          const completedSets = sets.filter((set) => set.done);
 
-        if (completedSets.length > 0) {
-          await supabase.from('workout_log_exercises').insert({
-            workout_log_id: workoutLog.id,
-            exercise_id: exerciseId,
-            sets_completed: completedSets,
-          });
+          if (completedSets.length > 0) {
+            const { error: exError } = await supabase
+              .from('workout_log_exercises')
+              .insert({
+                workout_log_id: workoutLog.id,
+                exercise_id: exerciseId,
+                sets_completed: completedSets,
+              });
+            if (exError) exerciseInsertFailed = true;
+          }
+        }
+        if (exerciseInsertFailed) {
+          toast.error('Некои серии не се зачуваа целосно.');
         }
       }
 
-      // Build the post-workout summary — duration, totals, and any new PRs
+      // Build the post-workout summary · duration, totals, and any new PRs
       // against the baseline captured on mount. Purely presentational: the
       // rows above already wrote everything that needs to be saved.
       const durationMin = Math.max(
@@ -357,10 +799,9 @@ const WorkoutExecutionScreen: React.FC = () => {
         Math.round((Date.now() - new Date(startTime).getTime()) / 60000)
       );
       const allSets = Object.values(exerciseLogs).flat();
-      const totalKg =
-        Math.round(allSets.reduce((s, x) => s + x.weight_kg * x.reps, 0) * 10) / 10;
+      const setsCount = allSets.filter((s) => s.done).length;
       const exercisesCount = Object.values(exerciseLogs).filter((sets) =>
-        sets.some((s) => s.weight_kg > 0 || s.reps > 0)
+        sets.some((s) => s.done)
       ).length;
 
       // If the PR baseline never loaded (finish beat the fetch on a slow
@@ -370,7 +811,7 @@ const WorkoutExecutionScreen: React.FC = () => {
         ? []
         : Object.entries(exerciseLogs).flatMap(([exerciseId, sets]) => {
             const top = sets
-              .filter((s) => s.weight_kg > 0)
+              .filter((s) => s.done && s.weight_kg > 0)
               .sort((a, b) => b.weight_kg - a.weight_kg || b.reps - a.reps)[0];
             if (!top) return [];
             const prev = prsByExercise.current.get(exerciseId);
@@ -387,17 +828,29 @@ const WorkoutExecutionScreen: React.FC = () => {
             return [];
           });
 
-      setSummary({ durationMin, exercisesCount, totalKg, prs: newPrs });
+      // Saved (or queued) · the persisted crash-recovery session is done.
+      sessionClosedRef.current = true;
+      await clearSession();
+
+      // Coach-prescribed workouts only (never adhoc) · fire-and-forget, a
+      // messaging hiccup must never block the summary screen from showing.
+      if (!queuedOffline && !adhoc && user?.id && workout) {
+        const report = buildWorkoutReport(workout, exerciseLogs, durationMin);
+        if (report) notifyCoachOfCompletion(user.id, report);
+      }
+
+      hapticSuccess();
+      setSummary({ durationMin, exercisesCount, setsCount, prs: newPrs });
     } catch (error) {
-      Alert.alert('Грешка', 'Неуспешно зачувување на тренингот.');
+      toast.error('Неуспешно зачувување на тренингот. Обидете се повторно.');
     } finally {
       setSaving(false);
     }
   };
 
-  // "Готово" is the only path that navigates away — sharing (below) keeps
-  // the summary modal mounted underneath the ShareSheet.
   const handleSummaryDone = () => {
+    // The session is saved · the exit guard must not intercept this reset.
+    allowLeaveRef.current = true;
     setSummary(null);
     navigation.reset({
       index: 0,
@@ -414,7 +867,7 @@ const WorkoutExecutionScreen: React.FC = () => {
       date: new Date().toISOString(),
       duration_min: summary.durationMin,
       exercises: summary.exercisesCount,
-      total_kg: summary.totalKg,
+      sets_completed: summary.setsCount,
       prs: summary.prs.map((p) => ({
         exercise_name: p.exercise_name,
         weight_kg: p.weight_kg,
@@ -424,27 +877,10 @@ const WorkoutExecutionScreen: React.FC = () => {
   };
 
   const handleClose = () => {
-    const hasAnyLogs = Object.values(exerciseLogs).some((sets) =>
-      sets.some((set) => set.weight_kg > 0 || set.reps > 0)
-    );
-
-    if (!hasAnyLogs) {
-      navigation.goBack();
-      return;
-    }
-
-    Alert.alert(
-      'Прекини тренинг?',
-      'Внесените серии нема да се зачуваат.',
-      [
-        { text: 'Откажи', style: 'cancel' },
-        {
-          text: 'Прекини',
-          style: 'destructive',
-          onPress: () => navigation.goBack(),
-        },
-      ]
-    );
+    // Just pop · the 'beforeRemove' guard above shows the ConfirmSheet when
+    // the session has anything worth keeping, so ✕ and hardware back behave
+    // identically.
+    navigation.goBack();
   };
 
   if (loading) {
@@ -464,18 +900,25 @@ const WorkoutExecutionScreen: React.FC = () => {
     ? exerciseLogs[currentWe.exercise.id]?.[currentSetIndex]
     : undefined;
 
+  // Completion is a *past-the-end* pointer state (currentWeIndex beyond the
+  // last exercise), entered only by pressing "Следна серија" on the final
+  // set. The old `isLastSetOfExercise && isLastExercise` form went true
+  // while the final set was still on screen, so "Сет N од N" was never
+  // shown or loggable. As a bonus, an exercise added after completion
+  // (adhoc) lands exactly at the past-the-end index and takes over cleanly.
   const isLastSetOfExercise = !!currentWe && currentSetIndex >= currentWe.sets - 1;
-  const isLastExercise = currentWeIndex >= sortedExercises.length - 1;
-  const isWorkoutComplete = !currentWe || (isLastSetOfExercise && isLastExercise);
+  const isWorkoutComplete = !currentWe;
 
   const adjustReps = (delta: number) => {
     if (!currentWe) return;
+    hapticSelect();
     const next = Math.max(0, (currentLog?.reps || 0) + delta);
     updateSet(currentWe.exercise.id, currentSetIndex, 'reps', next.toString());
   };
 
   const adjustWeight = (delta: number) => {
     if (!currentWe) return;
+    hapticSelect();
     const next = Math.max(0, (currentLog?.weight_kg || 0) + delta);
     updateSet(currentWe.exercise.id, currentSetIndex, 'weight_kg', next.toString());
   };
@@ -518,18 +961,18 @@ const WorkoutExecutionScreen: React.FC = () => {
       setCurrentSetIndex(Math.max(0, (prevWe?.sets || 1) - 1));
     }
 
-    // Going back is a correction, not a completed set — stop any rest timer.
+    // Going back is a correction, not a completed set · stop any rest timer.
     setRestActive(false);
-    setRestPaused(false);
-    setRestSeconds(0);
   };
 
   const handleNextSet = () => {
-    if (!currentWe || isWorkoutComplete || advancingRef.current) return;
+    if (!currentWe || advancingRef.current) return;
     advancingRef.current = true;
     setEditingField(null);
+    markSetDone(currentWe.exercise.id, currentSetIndex);
 
-    const restDuration = currentWe.rest_seconds || WORKOUT_REST_DEFAULT;
+    const finishingWorkout =
+      isLastSetOfExercise && currentWeIndex >= sortedExercises.length - 1;
 
     if (isLastSetOfExercise) {
       setCurrentWeIndex((i) => i + 1);
@@ -538,25 +981,112 @@ const WorkoutExecutionScreen: React.FC = () => {
       setCurrentSetIndex((i) => i + 1);
     }
 
-    setRestTotal(restDuration);
-    setRestSeconds(restDuration);
+    // Rest runs between sets only · never into the completion screen.
+    if (finishingWorkout) {
+      setRestActive(false);
+      return;
+    }
+
+    // Per-set rest (set_details) overrides the exercise's flat rest_seconds
+    // when the trainer prescribed a specific rest for the set just done.
+    const perSetRest = currentWe.set_details?.[currentSetIndex]?.rest_seconds;
+    setRestTotal(perSetRest ?? currentWe.rest_seconds ?? WORKOUT_REST_DEFAULT);
+    setRestNonce((n) => n + 1);
     setRestActive(true);
-    setRestPaused(false);
   };
 
-  const adjustRest = (delta: number) => {
-    setRestSeconds((s) => Math.max(0, s + delta));
+  /**
+   * Jump straight to another exercise in the workout · e.g. the next
+   * machine is free but this one isn't, so the client wants to come back
+   * to it later instead of being stuck waiting. Resumes at the first
+   * not-yet-logged set for that exercise rather than always restarting at
+   * set 1, so returning to a partially-done exercise picks up where it
+   * was left off.
+   */
+  const handleJumpToExercise = (index: number) => {
+    if (index === currentWeIndex || advancingRef.current) return;
+    setEditingField(null);
+    setRestActive(false);
+
+    const target = sortedExercises[index];
+    const logs = target ? exerciseLogs[target.exercise.id] ?? [] : [];
+    const firstOpenSet = logs.findIndex((s) => !s.done);
+    const resumeSetIndex = firstOpenSet === -1 ? 0 : firstOpenSet;
+
+    setCurrentWeIndex(index);
+    setCurrentSetIndex(target ? Math.min(resumeSetIndex, Math.max(target.sets - 1, 0)) : 0);
   };
 
-  const toggleRestPause = () => {
-    setRestPaused((p) => !p);
+  // --- Adhoc-only mid-session edits on the current exercise.
+  const requestSetCount = (newCount: number) => {
+    if (!currentWe) return;
+    const clamped = clampSets(newCount);
+    if (clamped === currentWe.sets) return;
+    hapticSelect();
+    const logs = exerciseLogs[currentWe.exercise.id] ?? [];
+    const trimmedHasData =
+      clamped < currentWe.sets &&
+      logs.slice(clamped).some((s) => s.done);
+    if (trimmedHasData) {
+      setTrimConfirm({
+        weId: currentWe.id,
+        exerciseId: currentWe.exercise.id,
+        newCount: clamped,
+      });
+      return;
+    }
+    applySetCount(currentWe.id, currentWe.exercise.id, clamped);
+  };
+
+  const performRemoveExercise = (weId: string, exerciseId: string) => {
+    const removedIndex = sortedExercises.findIndex((we) => we.id === weId);
+    if (removedIndex === -1) return;
+    const newLength = sortedExercises.length - 1;
+    setWorkout((prev: any) => ({
+      ...prev,
+      workout_exercises: (prev?.workout_exercises ?? []).filter(
+        (we: any) => we.id !== weId
+      ),
+    }));
+    setExerciseLogs((prev) => {
+      const { [exerciseId]: _removed, ...rest } = prev;
+      return rest;
+    });
+    if (newLength === 0) {
+      // Back to the empty-adhoc state, ready for a fresh first exercise.
+      setCurrentWeIndex(0);
+      setCurrentSetIndex(0);
+      return;
+    }
+    const next = Math.min(
+      removedIndex < currentWeIndex ? currentWeIndex - 1 : currentWeIndex,
+      newLength - 1
+    );
+    setCurrentWeIndex(next);
+    setCurrentSetIndex(0);
+  };
+
+  const requestRemoveExercise = () => {
+    if (!currentWe) return;
+    hapticSelect();
+    const logs = exerciseLogs[currentWe.exercise.id] ?? [];
+    if (logs.some((s) => s.done)) {
+      setRemoveConfirm({
+        weId: currentWe.id,
+        exerciseId: currentWe.exercise.id,
+        name: currentWe.exercise.name_mk,
+      });
+      return;
+    }
+    performRemoveExercise(currentWe.id, currentWe.exercise.id);
   };
 
   const muscleGroups: string[] = currentWe?.exercise?.muscle_groups ?? [];
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.root}>
       <AmbientBackground />
+      <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -572,26 +1102,98 @@ const WorkoutExecutionScreen: React.FC = () => {
           {workout.name}
         </Text>
         <Text style={styles.headerProgress}>
-          {Math.min(currentWeIndex + 1, sortedExercises.length)}/{sortedExercises.length}
+          {sortedExercises.length > 0
+            ? `${Math.min(currentWeIndex + 1, sortedExercises.length)}/${sortedExercises.length}`
+            : ''}
         </Text>
       </View>
+
+      {/* Always-visible exercise strip · tap any exercise to jump straight
+          to it (e.g. a machine is occupied, do another one and come back).
+          Kept outside the scroll area so it's never hidden. */}
+      {sortedExercises.length > 1 && !isWorkoutComplete && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.exerciseStripContent}
+          style={styles.exerciseStrip}
+        >
+          {sortedExercises.map((we, index) => {
+            const logs = exerciseLogs[we.exercise.id] ?? [];
+            const doneSets = logs.filter((s) => s.done).length;
+            const isDone = doneSets >= we.sets;
+            const isCurrent = index === currentWeIndex;
+            return (
+              <TouchableOpacity
+                key={we.id}
+                style={[styles.stripChip, isCurrent && styles.stripChipActive]}
+                onPress={() => handleJumpToExercise(index)}
+                activeOpacity={0.7}
+              >
+                {isDone ? (
+                  <CheckCircle size={14} color={isCurrent ? colors.onPrimary : colors.primary} />
+                ) : (
+                  <Text style={[styles.stripChipIndex, isCurrent && styles.stripChipIndexActive]}>
+                    {index + 1}
+                  </Text>
+                )}
+                <Text
+                  style={[styles.stripChipText, isCurrent && styles.stripChipTextActive]}
+                  numberOfLines={1}
+                >
+                  {we.exercise.name_mk}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {isWorkoutComplete ? (
+        {adhoc && sortedExercises.length === 0 ? (
+          <View style={styles.doneCard}>
+            <Dumbbell size={40} color={colors.primary} />
+            <Text style={styles.doneText}>
+              Слободен тренинг · додади ја првата вежба и почни.
+            </Text>
+            <Button
+              title="Додади вежба"
+              onPress={openPicker}
+              variant="primary"
+              fullWidth
+            />
+          </View>
+        ) : isWorkoutComplete ? (
           <View style={styles.doneCard}>
             <CheckCircle size={40} color={colors.primary} />
             <Text style={styles.doneText}>
               Ги завршивте сите вежби. Притиснете „Заврши тренинг“ за да го
               зачувате тренингот.
             </Text>
+            {adhoc && (
+              <Button
+                title="Додади уште вежба"
+                onPress={openPicker}
+                variant="outline"
+                fullWidth
+              />
+            )}
           </View>
         ) : (
           <>
-            {/* Exercise preview */}
-            <View style={styles.previewCard}>
+            {/* Exercise preview · tap to open the exercise's technique video */}
+            <TouchableOpacity
+              style={styles.previewCard}
+              activeOpacity={0.85}
+              onPress={() =>
+                (navigation as any).navigate('ExerciseDetail', { exerciseId: currentWe.exercise.id })
+              }
+              accessibilityRole="button"
+              accessibilityLabel={`Отвори видео за ${currentWe.exercise.name_mk}`}
+            >
               {currentWe.exercise.thumbnail_url ? (
                 <Image
                   source={{ uri: currentWe.exercise.thumbnail_url }}
@@ -610,7 +1212,17 @@ const WorkoutExecutionScreen: React.FC = () => {
               <View style={styles.techniqueBadge}>
                 <Text style={styles.techniqueText}>ТЕХНИКА</Text>
               </View>
-            </View>
+              {adhoc && (
+                <IconButton
+                  label="Отстрани вежба"
+                  onPress={requestRemoveExercise}
+                  size={32}
+                  style={styles.removeExerciseButton}
+                >
+                  <X size={16} color={colors.text} />
+                </IconButton>
+              )}
+            </TouchableOpacity>
 
             {/* Exercise info + segmented progress */}
             <View style={styles.infoRow}>
@@ -628,6 +1240,18 @@ const WorkoutExecutionScreen: React.FC = () => {
                     {lastSessionHints[currentWe.exercise.id]}
                   </Text>
                 )}
+                {(() => {
+                  const target = currentWe.set_details?.[currentSetIndex];
+                  if (!target || (target.weight_kg == null && !target.reps && target.rest_seconds == null)) {
+                    return null;
+                  }
+                  const parts = [
+                    target.weight_kg != null ? `${target.weight_kg}кг` : null,
+                    target.reps ? `${target.reps} повт.` : null,
+                    target.rest_seconds != null ? `${target.rest_seconds}сек одмор` : null,
+                  ].filter(Boolean);
+                  return <Text style={styles.lastSessionHint}>Цел од тренерот: {parts.join(' · ')}</Text>;
+                })()}
               </View>
               <View style={styles.seriesCol}>
                 <Text style={styles.seriesLabel}>
@@ -645,6 +1269,29 @@ const WorkoutExecutionScreen: React.FC = () => {
                     />
                   ))}
                 </View>
+                {adhoc && (
+                  <View style={styles.setCountRow}>
+                    <IconButton
+                      label="Намали серии"
+                      onPress={() => requestSetCount(currentWe.sets - 1)}
+                      disabled={currentWe.sets <= 1}
+                      size={28}
+                      style={styles.setCountButton}
+                    >
+                      <Minus size={14} color={colors.text} />
+                    </IconButton>
+                    <Text style={styles.setCountValue}>{currentWe.sets}</Text>
+                    <IconButton
+                      label="Зголеми серии"
+                      onPress={() => requestSetCount(currentWe.sets + 1)}
+                      disabled={currentWe.sets >= 50}
+                      size={28}
+                      style={styles.setCountButton}
+                    >
+                      <Plus size={14} color={colors.text} />
+                    </IconButton>
+                  </View>
+                )}
               </View>
             </View>
 
@@ -725,55 +1372,16 @@ const WorkoutExecutionScreen: React.FC = () => {
               </View>
             </View>
 
-            {/* Rest timer — only shown while a rest period is actually
+            {/* Rest timer · only shown while a rest period is actually
                 running; idle state shows a compact hint instead. */}
             {restActive ? (
-              <View style={styles.restCard}>
-                <Text style={styles.restLabel}>ВРЕМЕ ЗА ОДМОР</Text>
-                <CircularProgress
-                  value={restSeconds}
-                  maxValue={Math.max(restTotal, 1)}
-                  size={160}
-                  strokeWidth={6}
-                  colors={[colors.primary]}
-                  style={styles.restRing}
-                >
-                  <Text style={styles.restTimerText}>{formatRestTime(restSeconds)}</Text>
-                </CircularProgress>
-
-                <View style={styles.restControls}>
-                  <TouchableOpacity
-                    style={styles.restRoundButton}
-                    onPress={() => adjustRest(-10)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.restRoundText}>-10с</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.restPauseButton}
-                    onPress={toggleRestPause}
-                    activeOpacity={0.7}
-                  >
-                    {restPaused ? (
-                      <Play size={18} color={colors.text} />
-                    ) : (
-                      <Pause size={18} color={colors.text} />
-                    )}
-                    <Text style={styles.restPauseText}>
-                      {restPaused ? 'ПРОДОЛЖИ' : 'ПАУЗА'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.restRoundButton}
-                    onPress={() => adjustRest(10)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.restRoundText}>+10с</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              <RestCountdown
+                key={restNonce}
+                total={restTotal}
+                onDone={handleRestDone}
+                styles={styles}
+                colors={colors}
+              />
             ) : (
               <View style={styles.restHintRow}>
                 <Text style={styles.restHintText}>
@@ -834,6 +1442,10 @@ const WorkoutExecutionScreen: React.FC = () => {
         <View style={styles.summaryOverlay}>
           <GlassSheet style={styles.summarySheet}>
             <Text style={styles.summaryTitle}>Тренингот е зачуван</Text>
+            <View style={styles.xpChip}>
+              <Zap size={14} color={colors.primaryBright} />
+              <Text style={styles.xpChipText}>+50 XP</Text>
+            </View>
 
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStat}>
@@ -845,8 +1457,8 @@ const WorkoutExecutionScreen: React.FC = () => {
                 <Text style={styles.summaryStatLabel}>ВЕЖБИ</Text>
               </View>
               <View style={styles.summaryStat}>
-                <Text style={styles.summaryStatValue}>{summary?.totalKg ?? 0}</Text>
-                <Text style={styles.summaryStatLabel}>ВКУПНО КГ</Text>
+                <Text style={styles.summaryStatValue}>{summary?.setsCount ?? 0}</Text>
+                <Text style={styles.summaryStatLabel}>СЕТОВИ</Text>
               </View>
             </View>
 
@@ -866,7 +1478,10 @@ const WorkoutExecutionScreen: React.FC = () => {
             <View style={styles.summaryButtonsRow}>
               <TouchableOpacity
                 style={styles.summaryShareButton}
-                onPress={() => setShareSheetVisible(true)}
+                onPress={() => {
+                  const card = buildShareCard();
+                  if (card) (navigation as any).navigate('ShareCard', { card });
+                }}
                 activeOpacity={0.85}
               >
                 <Text style={styles.summaryShareButtonText}>Сподели</Text>
@@ -883,19 +1498,69 @@ const WorkoutExecutionScreen: React.FC = () => {
         </View>
       </Modal>
 
-      <ShareSheet
-        visible={shareSheetVisible}
-        card={buildShareCard()}
-        onClose={() => setShareSheetVisible(false)}
+      {/* Exit guard · back/✕ with unsaved session data. */}
+      <ConfirmSheet
+        visible={exitConfirm}
+        title="Прекини тренинг?"
+        message="Тренингот нема да се зачува."
+        confirmLabel="Отфрли"
+        cancelLabel="Продолжи"
+        danger
+        onConfirm={confirmExit}
+        onCancel={() => {
+          pendingLeaveActionRef.current = null;
+          setExitConfirm(false);
+        }}
       />
-    </SafeAreaView>
+
+      {/* Removing an adhoc exercise that already has logged sets. */}
+      <ConfirmSheet
+        visible={!!removeConfirm}
+        title="Отстрани вежба?"
+        message={
+          removeConfirm
+            ? `„${removeConfirm.name}“ има внесени серии · податоците ќе се изгубат.`
+            : undefined
+        }
+        confirmLabel="Отстрани"
+        danger
+        onConfirm={() => {
+          if (removeConfirm) {
+            performRemoveExercise(removeConfirm.weId, removeConfirm.exerciseId);
+          }
+          setRemoveConfirm(null);
+        }}
+        onCancel={() => setRemoveConfirm(null)}
+      />
+
+      {/* Trimming trailing sets that already carry logged data. */}
+      <ConfirmSheet
+        visible={!!trimConfirm}
+        title="Отстрани серии?"
+        message="Последните серии имаат внесени податоци · тие ќе се избришат."
+        confirmLabel="Отстрани"
+        danger
+        onConfirm={() => {
+          if (trimConfirm) {
+            applySetCount(trimConfirm.weId, trimConfirm.exerciseId, trimConfirm.newCount);
+          }
+          setTrimConfirm(null);
+        }}
+        onCancel={() => setTrimConfirm(null)}
+      />
+      </SafeAreaView>
+    </View>
   );
 };
 
 const makeStyles = (c: AppColors) => StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
     backgroundColor: c.background,
+  },
+  container: {
+    flex: 1,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',
@@ -903,7 +1568,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
     height: 64,
-    backgroundColor: c.background,
     borderBottomWidth: 1,
     borderBottomColor: c.border,
   },
@@ -989,7 +1653,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     left: SPACING.sm,
     backgroundColor: 'rgba(0,0,0,0.6)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: c.surfaceHigh,
     borderRadius: 9999,
     paddingHorizontal: SPACING.sm,
     paddingVertical: 4,
@@ -999,6 +1663,15 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xs,
     color: c.primaryLight,
     letterSpacing: 1,
+  },
+  removeExerciseButton: {
+    position: 'absolute',
+    top: SPACING.sm,
+    right: SPACING.sm,
+    borderRadius: 9999,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderWidth: 1,
+    borderColor: c.surfaceHigh,
   },
   infoRow: {
     flexDirection: 'row',
@@ -1054,6 +1727,26 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     backgroundColor: 'transparent',
     borderWidth: 1,
     borderColor: c.primary,
+  },
+  setCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    marginTop: SPACING.sm,
+  },
+  setCountButton: {
+    borderRadius: 9999,
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  setCountValue: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: FONTS.sizes.sm,
+    color: c.text,
+    minWidth: 24,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   metricsRow: {
     flexDirection: 'row',
@@ -1122,7 +1815,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   restTimerText: {
     fontFamily: FONTS.headingBold,
-    fontSize: 40,
+    fontSize: FONTS.sizes.hero,
     color: c.text,
   },
   restControls: {
@@ -1135,7 +1828,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     height: 48,
     borderRadius: 9999,
     borderWidth: 1,
-    borderColor: c.textMuted,
+    borderColor: c.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1153,7 +1846,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderRadius: 9999,
     backgroundColor: c.surfaceHigh,
     borderWidth: 1,
-    borderColor: c.textMuted,
+    borderColor: c.border,
   },
   restPauseText: {
     fontFamily: FONTS.bodyBold,
@@ -1172,7 +1865,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   actionBar: {
     padding: SPACING.md,
     gap: SPACING.sm,
-    backgroundColor: c.background,
     borderTopWidth: 1,
     borderTopColor: c.border,
   },
@@ -1239,6 +1931,70 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.text,
     textAlign: 'center',
   },
+  exerciseStrip: {
+    flexGrow: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
+  },
+  exerciseStripContent: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    gap: 8,
+  },
+  stripChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    width: 140,
+  },
+  stripChipActive: {
+    backgroundColor: c.primary,
+    borderColor: c.primary,
+  },
+  stripChipIndex: {
+    flexShrink: 0,
+    fontFamily: FONTS.bodyBold,
+    fontSize: FONTS.sizes.xs,
+    color: c.textMuted,
+  },
+  stripChipIndexActive: {
+    color: c.onPrimary,
+  },
+  stripChipText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.xs,
+    color: c.text,
+  },
+  stripChipTextActive: {
+    color: c.onPrimary,
+  },
+  xpChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'center',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 5,
+    borderRadius: BORDER_RADIUS.full,
+    backgroundColor: c.primaryTint,
+    borderWidth: 1,
+    borderColor: c.primaryTintBorder,
+    marginBottom: SPACING.sm,
+  },
+  xpChipText: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: FONTS.sizes.sm,
+    color: c.primaryBright,
+    fontVariant: ['tabular-nums'],
+  },
   summaryStatsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1261,8 +2017,8 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   summaryStatLabel: {
     fontFamily: FONTS.bodyBold,
-    fontSize: 10,
-    color: c.textMuted,
+    fontSize: FONTS.sizes.xs,
+    color: c.textSecondary,
     letterSpacing: 0.5,
     textAlign: 'center',
   },
@@ -1273,9 +2029,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    backgroundColor: 'rgba(56,189,248,0.08)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.25)',
+    borderColor: c.primaryTintStrong,
     borderRadius: 12,
     paddingVertical: SPACING.sm,
     paddingHorizontal: SPACING.sm,

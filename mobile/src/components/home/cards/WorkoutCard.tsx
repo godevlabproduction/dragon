@@ -1,23 +1,31 @@
 /**
- * WorkoutCard ('workout') — today's workout hero.
+ * WorkoutCard ('workout') · today's workout hero.
  * Ported from the inline HomeScreen hero: resolves today's workout from the
  * weekly plan (workout_days → day_number), shows a rest-day state, and starts
  * the workout via WorkoutExecution.
  */
 
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, ImageBackground, TouchableOpacity } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ImageBackground,
+  TouchableOpacity,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Clock, Dumbbell, Play } from 'lucide-react-native';
 import { Button } from '../../common';
 import { useWeeklyPlan } from '../../../hooks/useWeeklyPlan';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
+import { loadSession, SavedWorkoutSession } from '../../../services/workoutSession';
 import { FONTS, SPACING } from '../../../utils/constants';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 // Content sits over a permanent dark image scrim (see LinearGradient below),
-// so labels/title stay light in BOTH themes — hence the fixed white values.
+// so labels/title stay light in BOTH themes · hence the fixed white values.
 const ON_SCRIM = 'rgba(255,255,255,0.75)';
 
 const HERO_FALLBACK_IMAGE =
@@ -25,9 +33,28 @@ const HERO_FALLBACK_IMAGE =
 
 export const WorkoutCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { weeklyPlan, loading } = useWeeklyPlan();
+  const { weeklyPlan, loading, refetch } = useWeeklyPlan();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // A newly activated plan (MyPrograms) must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
+
+  // Unfinished session (<12h) persisted by WorkoutExecution · offers a
+  // "Продолжи тренинг" resume. Re-checked on every focus so finishing or
+  // abandoning a workout drops the button immediately on return.
+  const [savedSession, setSavedSession] = useState<SavedWorkoutSession | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      loadSession().then((session) => {
+        if (active) setSavedSession(session);
+      });
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   const todaysWorkout = useMemo(() => {
     if (!weeklyPlan) return null;
@@ -55,13 +82,33 @@ export const WorkoutCard: React.FC = () => {
     }
   };
 
+  const handleStartFree = () => {
+    navigation.navigate('WorkoutExecution', { adhoc: true, workoutName: 'Слободен тренинг' });
+  };
+
+  // Same params the session was started with · WorkoutExecution matches them
+  // against the saved session on mount and restores it silently.
+  const handleContinue = () => {
+    if (!savedSession) return;
+    if (savedSession.adhoc) {
+      navigation.navigate('WorkoutExecution', {
+        adhoc: true,
+        workoutName: savedSession.workoutName,
+      });
+    } else {
+      navigation.navigate('WorkoutExecution', {
+        workoutId: savedSession.workoutId,
+        workoutName: savedSession.workoutName,
+      });
+    }
+  };
+
   return (
     <View>
       <TouchableOpacity
         style={styles.heroCard}
-        activeOpacity={hasWorkout ? 0.9 : 1}
-        onPress={handleStart}
-        disabled={!hasWorkout}
+        activeOpacity={0.9}
+        onPress={hasWorkout ? handleStart : handleStartFree}
       >
         <ImageBackground
           source={{ uri: HERO_FALLBACK_IMAGE }}
@@ -96,7 +143,7 @@ export const WorkoutCard: React.FC = () => {
                 </>
               ) : (
                 <Text style={styles.heroTitle}>
-                  {loading ? 'Се вчитува...' : weeklyPlan ? 'Ден за одмор' : 'Немаш активен план'}
+                  {loading ? 'Се вчитува...' : weeklyPlan ? 'Ден за одмор' : 'Слободен тренинг'}
                 </Text>
               )}
             </View>
@@ -109,12 +156,36 @@ export const WorkoutCard: React.FC = () => {
         </ImageBackground>
       </TouchableOpacity>
 
+      {savedSession ? (
+        <>
+          <Button
+            title="Продолжи тренинг"
+            onPress={handleContinue}
+            fullWidth
+            style={styles.primaryButton}
+          />
+          <Button
+            title="Започни тренинг"
+            onPress={hasWorkout ? handleStart : handleStartFree}
+            variant="outline"
+            fullWidth
+            style={styles.secondaryButton}
+          />
+        </>
+      ) : (
+        <Button
+          title="Започни тренинг"
+          onPress={hasWorkout ? handleStart : handleStartFree}
+          fullWidth
+          style={styles.primaryButton}
+        />
+      )}
       <Button
-        title="Започни тренинг"
-        onPress={handleStart}
-        disabled={!hasWorkout}
+        title="Мои планови"
+        onPress={() => navigation.navigate('MyPrograms')}
+        variant="outline"
         fullWidth
-        style={styles.primaryButton}
+        style={styles.secondaryButton}
       />
     </View>
   );
@@ -180,6 +251,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     backgroundColor: c.primary,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  secondaryButton: {
+    marginTop: SPACING.sm,
   },
   primaryButton: {
     height: 56,

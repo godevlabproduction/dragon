@@ -6,36 +6,36 @@
  * (add / edit sets-reps-rest / remove, ordered by order_index).
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Alert,
-} from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect, RouteProp } from '@react-navigation/native';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { Image } from 'expo-image';
+import NestableDraggableFlatList, {
+  NestableScrollContainer,
+  ScaleDecorator,
+  RenderItemParams,
+} from 'react-native-draggable-flatlist';
 import {
   ChevronLeft,
   ChevronDown,
   ChevronUp,
+  GripVertical,
   Pencil,
+  Copy,
   Trash2,
   Dumbbell,
-  Search,
 } from 'lucide-react-native';
-import { Button, Input, LoadingSpinner, EmptyState, ErrorMessage } from '../../components/common';
+import { Button, LoadingSpinner, EmptyState, ErrorMessage, useToast } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { useAuthContext } from '../../contexts/AuthContext';
-import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { FONTS, SPACING, BORDER_RADIUS, DAYS_OF_WEEK_SHORT_MK } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import type { Exercise, Workout, WorkoutExercise } from '../../types/database';
+import type { Workout, WorkoutExercise } from '../../types/database';
+import type { RootStackParamList } from '../../navigation/types';
+import { AmbientBackground } from '../../components/ui/Glass';
 
 type ProgramDetailParams = {
   ProgramDetail: { programId: string; programName: string };
@@ -48,39 +48,19 @@ interface WorkoutWithExercisesRow extends Workout {
 }
 
 const ProgramDetailScreen: React.FC = () => {
-  const navigation = useNavigation();
+  const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
   const route = useRoute<ProgramDetailRouteProp>();
   const { programId, programName } = route.params;
-  const { user } = useAuthContext();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
+  const { user } = useAuthContext();
 
   const [workouts, setWorkouts] = useState<WorkoutWithExercisesRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedWorkoutId, setExpandedWorkoutId] = useState<string | null>(null);
-
-  // New / edit workout modal
-  const [workoutModalVisible, setWorkoutModalVisible] = useState(false);
-  const [editingWorkout, setEditingWorkout] = useState<WorkoutWithExercisesRow | null>(null);
-  const [workoutName, setWorkoutName] = useState('');
-  const [workoutDescription, setWorkoutDescription] = useState('');
-  const [workoutDuration, setWorkoutDuration] = useState('');
-  const [workoutFormError, setWorkoutFormError] = useState<string | null>(null);
-  const [savingWorkout, setSavingWorkout] = useState(false);
-
-  // Add / edit workout-exercise modal
-  const [exerciseModalVisible, setExerciseModalVisible] = useState(false);
-  const [exerciseModalWorkoutId, setExerciseModalWorkoutId] = useState<string | null>(null);
-  const [editingWorkoutExercise, setEditingWorkoutExercise] = useState<WorkoutExercise | null>(null);
-  const [allExercises, setAllExercises] = useState<Exercise[]>([]);
-  const [exerciseSearch, setExerciseSearch] = useState('');
-  const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
-  const [sets, setSets] = useState('4');
-  const [reps, setReps] = useState('8-10');
-  const [restSeconds, setRestSeconds] = useState('90');
-  const [exerciseFormError, setExerciseFormError] = useState<string | null>(null);
-  const [savingExercise, setSavingExercise] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
 
   const fetchWorkouts = useCallback(async () => {
     try {
@@ -110,108 +90,72 @@ const ProgramDetailScreen: React.FC = () => {
     }
   }, [programId]);
 
-  useEffect(() => {
-    fetchWorkouts();
-  }, [fetchWorkouts]);
-
-  const fetchAllExercises = useCallback(async () => {
-    try {
-      const { data, error: fetchError } = await supabase
-        .from('exercises')
-        .select('*')
-        .order('name_mk', { ascending: true });
-
-      if (fetchError) throw fetchError;
-      setAllExercises(data || []);
-    } catch (err: any) {
-      console.error('❌ Error fetching exercises:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа вчитувањето на вежбите.');
-    }
-  }, []);
+  // Covers first load AND every return from a child screen (exercise
+  // picker, workout/exercise edit) that may have changed this program's data.
+  useFocusEffect(
+    useCallback(() => {
+      fetchWorkouts();
+    }, [fetchWorkouts])
+  );
 
   // ---------- Workout create / edit / delete ----------
 
   const openNewWorkoutModal = () => {
-    setEditingWorkout(null);
-    setWorkoutName('');
-    setWorkoutDescription('');
-    setWorkoutDuration('');
-    setWorkoutFormError(null);
-    setWorkoutModalVisible(true);
+    (navigation as any).navigate('WorkoutForm', { programId });
   };
 
   const openEditWorkoutModal = (workout: WorkoutWithExercisesRow) => {
-    setEditingWorkout(workout);
-    setWorkoutName(workout.name);
-    setWorkoutDescription(workout.description || '');
-    setWorkoutDuration(
-      workout.estimated_duration_minutes != null ? String(workout.estimated_duration_minutes) : ''
-    );
-    setWorkoutFormError(null);
-    setWorkoutModalVisible(true);
+    (navigation as any).navigate('WorkoutForm', { programId, workout });
   };
 
-  const closeWorkoutModal = () => {
-    setWorkoutModalVisible(false);
-    setEditingWorkout(null);
-    setWorkoutFormError(null);
-  };
-
-  const handleSaveWorkout = async () => {
-    if (!user) return;
-
-    const trimmedName = workoutName.trim();
-    if (!trimmedName) {
-      setWorkoutFormError('Внесете име на тренингот.');
-      return;
-    }
-
-    let durationValue: number | null = null;
-    if (workoutDuration.trim()) {
-      const parsed = Number(workoutDuration);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        setWorkoutFormError('Внесете важечко времетраење во минути.');
-        return;
-      }
-      durationValue = parsed;
-    }
-
-    setWorkoutFormError(null);
-    setSavingWorkout(true);
-
+  /**
+   * Deep-copy a workout (name, description, duration, and every exercise)
+   * into a new one on the same program, then open it straight in the edit
+   * form so the coach can rename it right away. The copy starts with no
+   * day assigned · placing it on the same day(s) as the source would
+   * immediately collide with it.
+   */
+  const handleDuplicateWorkout = async (workout: WorkoutWithExercisesRow) => {
+    if (!user || duplicatingId) return;
+    setDuplicatingId(workout.id);
     try {
-      if (editingWorkout) {
-        const { error: updateError } = await supabase
-          .from('workouts')
-          .update({
-            name: trimmedName,
-            description: workoutDescription.trim() || null,
-            estimated_duration_minutes: durationValue,
-          })
-          .eq('id', editingWorkout.id);
-
-        if (updateError) throw updateError;
-        Alert.alert('Успешно', 'Тренингот е ажуриран.');
-      } else {
-        const { error: insertError } = await supabase.from('workouts').insert({
+      const { data: newWorkout, error: insertError } = await supabase
+        .from('workouts')
+        .insert({
           program_id: programId,
-          name: trimmedName,
-          description: workoutDescription.trim() || null,
-          estimated_duration_minutes: durationValue,
+          name: `${workout.name} (копија)`,
+          description: workout.description,
+          estimated_duration_minutes: workout.estimated_duration_minutes,
+          day_numbers: null,
           created_by: user.id,
-        });
+        })
+        .select()
+        .single();
+      if (insertError || !newWorkout) throw insertError ?? new Error('Копирањето не успеа.');
 
-        if (insertError) throw insertError;
-        Alert.alert('Успешно', 'Тренингот е креиран.');
+      if (workout.workout_exercises.length) {
+        const { error: exercisesError } = await supabase.from('workout_exercises').insert(
+          workout.workout_exercises.map((we) => ({
+            workout_id: newWorkout.id,
+            exercise_id: we.exercise_id,
+            order_index: we.order_index,
+            sets: we.sets,
+            reps: we.reps,
+            rest_seconds: we.rest_seconds,
+            notes: we.notes,
+            set_details: we.set_details,
+          }))
+        );
+        if (exercisesError) throw exercisesError;
       }
 
-      closeWorkoutModal();
       await fetchWorkouts();
+      (navigation as any).navigate('WorkoutForm', { programId, workout: newWorkout });
     } catch (err: any) {
-      console.error('❌ Error saving workout:', err);
-      setWorkoutFormError(err.message || 'Не успеа зачувувањето на тренингот.');
+      console.error('❌ Error duplicating workout:', err);
+      Alert.alert('Грешка', err.message || 'Не успеа копирањето на тренингот.');
     } finally {
-      setSavingWorkout(false);
+      setDuplicatingId(null);
     }
   };
 
@@ -246,104 +190,46 @@ const ProgramDetailScreen: React.FC = () => {
 
   // ---------- Workout-exercise add / edit / remove ----------
 
-  const openAddExerciseModal = (workoutId: string) => {
-    setExerciseModalWorkoutId(workoutId);
-    setEditingWorkoutExercise(null);
-    setSelectedExercise(null);
-    setExerciseSearch('');
-    setSets('4');
-    setReps('8-10');
-    setRestSeconds('90');
-    setExerciseFormError(null);
-    setExerciseModalVisible(true);
-    if (allExercises.length === 0) fetchAllExercises();
+  const openExercisePicker = (workoutId: string) => {
+    (navigation as any).navigate('ExercisePicker', { workoutId });
   };
 
-  const openEditExerciseModal = (workoutId: string, workoutExercise: WorkoutExercise) => {
-    setExerciseModalWorkoutId(workoutId);
-    setEditingWorkoutExercise(workoutExercise);
-    setSelectedExercise(workoutExercise.exercise || null);
-    setExerciseSearch('');
-    setSets(String(workoutExercise.sets));
-    setReps(workoutExercise.reps);
-    setRestSeconds(String(workoutExercise.rest_seconds));
-    setExerciseFormError(null);
-    setExerciseModalVisible(true);
+  const openEditExerciseModal = (workoutExercise: WorkoutExercise) => {
+    (navigation as any).navigate('WorkoutExerciseForm', { workoutExercise });
   };
 
-  const closeExerciseModal = () => {
-    setExerciseModalVisible(false);
-    setExerciseModalWorkoutId(null);
-    setEditingWorkoutExercise(null);
-    setExerciseFormError(null);
-  };
-
-  const handleSaveWorkoutExercise = async () => {
-    if (!exerciseModalWorkoutId) return;
-
-    if (!editingWorkoutExercise && !selectedExercise) {
-      setExerciseFormError('Изберете вежба од листата.');
-      return;
-    }
-
-    const setsNumber = Number(sets);
-    if (!sets.trim() || !Number.isInteger(setsNumber) || setsNumber < 1) {
-      setExerciseFormError('Внесете важечки број на серии.');
-      return;
-    }
-
-    const trimmedReps = reps.trim();
-    if (!trimmedReps) {
-      setExerciseFormError('Внесете повторувања (пр. 8-10 или AMRAP).');
-      return;
-    }
-
-    const restNumber = Number(restSeconds);
-    if (!restSeconds.trim() || !Number.isInteger(restNumber) || restNumber < 0) {
-      setExerciseFormError('Внесете важечки одмор во секунди.');
-      return;
-    }
-
-    setExerciseFormError(null);
-    setSavingExercise(true);
+  /**
+   * Drag-and-drop reorder within a workout. Optimistic local reorder (the
+   * order the list already ended up in after the drag), then order_index is
+   * persisted for every row whose position changed; on failure the previous
+   * order is restored and a toast shows.
+   */
+  const handleReorderWorkoutExercises = async (workoutId: string, reordered: WorkoutExercise[]) => {
+    const previousWorkouts = workouts;
+    setWorkouts(prev =>
+      prev.map(item =>
+        item.id === workoutId
+          ? {
+              ...item,
+              workout_exercises: reordered.map((row, i) => ({ ...row, order_index: i + 1 })),
+            }
+          : item
+      )
+    );
 
     try {
-      if (editingWorkoutExercise) {
+      for (let i = 0; i < reordered.length; i++) {
+        if (reordered[i].order_index === i + 1) continue;
         const { error: updateError } = await supabase
           .from('workout_exercises')
-          .update({
-            sets: setsNumber,
-            reps: trimmedReps,
-            rest_seconds: restNumber,
-          })
-          .eq('id', editingWorkoutExercise.id);
-
+          .update({ order_index: i + 1 })
+          .eq('id', reordered[i].id);
         if (updateError) throw updateError;
-        Alert.alert('Успешно', 'Вежбата е ажурирана.');
-      } else {
-        const workout = workouts.find(item => item.id === exerciseModalWorkoutId);
-        const currentCount = workout?.workout_exercises.length ?? 0;
-
-        const { error: insertError } = await supabase.from('workout_exercises').insert({
-          workout_id: exerciseModalWorkoutId,
-          exercise_id: selectedExercise!.id,
-          order_index: currentCount + 1,
-          sets: setsNumber,
-          reps: trimmedReps,
-          rest_seconds: restNumber,
-        });
-
-        if (insertError) throw insertError;
-        Alert.alert('Успешно', 'Вежбата е додадена.');
       }
-
-      closeExerciseModal();
-      await fetchWorkouts();
     } catch (err: any) {
-      console.error('❌ Error saving workout exercise:', err);
-      setExerciseFormError(err.message || 'Не успеа зачувувањето на вежбата.');
-    } finally {
-      setSavingExercise(false);
+      console.error('❌ Error reordering workout exercises:', err);
+      setWorkouts(previousWorkouts);
+      toast.error(err.message || 'Не успеа промената на редоследот.');
     }
   };
 
@@ -375,41 +261,73 @@ const ProgramDetailScreen: React.FC = () => {
 
   // ---------- Render ----------
 
-  const filteredExercises = exerciseSearch.trim()
-    ? allExercises.filter(exercise =>
-        exercise.name_mk.toLowerCase().includes(exerciseSearch.trim().toLowerCase())
-      )
-    : allExercises;
-
-  const renderWorkoutExerciseRow = (workoutId: string, item: WorkoutExercise) => (
-    <View key={item.id} style={styles.exerciseRow}>
-      <View style={styles.exerciseInfo}>
-        <Text style={styles.exerciseName} numberOfLines={1}>
-          {item.exercise?.name_mk || 'Вежба'}
-        </Text>
-        <Text style={styles.exerciseMeta}>
-          {item.sets} × {item.reps} • одмор {item.rest_seconds} сек.
-        </Text>
-      </View>
+  // Exercise as a draggable row · grip handle reorders, tap opens the
+  // client-facing detail screen, pencil/trash sit at the end of the row.
+  const renderExerciseRow = ({ item, drag, isActive }: RenderItemParams<WorkoutExercise>) => (
+    <ScaleDecorator>
       <TouchableOpacity
-        onPress={() => openEditExerciseModal(workoutId, item)}
-        style={styles.iconButton}
-        activeOpacity={0.7}
+        style={[styles.exerciseRow, isActive && styles.exerciseRowActive]}
+        onPress={() => navigation.navigate('ExerciseDetail', { exerciseId: item.exercise_id })}
+        activeOpacity={0.8}
+        disabled={isActive}
         accessibilityRole="button"
-        accessibilityLabel="Измени вежба"
+        accessibilityLabel={`Отвори вежба ${item.exercise?.name_mk || ''}`}
       >
-        <Pencil size={16} color={colors.textMuted} />
+        {item.exercise?.thumbnail_url ? (
+          <Image
+            source={{ uri: item.exercise.thumbnail_url }}
+            style={styles.exerciseRowThumb}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            recyclingKey={item.exercise_id}
+          />
+        ) : (
+          <View style={[styles.exerciseRowThumb, styles.exerciseRowThumbEmpty]}>
+            <Dumbbell size={18} color={colors.textMuted} />
+          </View>
+        )}
+        <View style={styles.exerciseRowInfo}>
+          <Text style={styles.exerciseName} numberOfLines={1}>
+            {item.exercise?.name_mk || 'Вежба'}
+          </Text>
+          <Text style={styles.exerciseMeta}>
+            {item.sets}×{item.reps}
+          </Text>
+        </View>
+        <View style={styles.exerciseRowActions}>
+          <TouchableOpacity
+            onPress={() => openEditExerciseModal(item)}
+            style={styles.cardIconButton}
+            activeOpacity={0.7}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Измени вежба"
+          >
+            <Pencil size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => handleRemoveWorkoutExercise(item)}
+            style={styles.cardIconButton}
+            activeOpacity={0.7}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Отстрани вежба"
+          >
+            <Trash2 size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPressIn={drag}
+            disabled={isActive}
+            style={styles.exerciseDragHandle}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Повлечи за да го промениш редоследот"
+          >
+            <GripVertical size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+        </View>
       </TouchableOpacity>
-      <TouchableOpacity
-        onPress={() => handleRemoveWorkoutExercise(item)}
-        style={styles.iconButton}
-        activeOpacity={0.7}
-        accessibilityRole="button"
-        accessibilityLabel="Отстрани вежба"
-      >
-        <Trash2 size={16} color={colors.textMuted} />
-      </TouchableOpacity>
-    </View>
+    </ScaleDecorator>
   );
 
   const renderWorkoutCard = (workout: WorkoutWithExercisesRow) => {
@@ -435,6 +353,9 @@ const ProgramDetailScreen: React.FC = () => {
               {workout.estimated_duration_minutes
                 ? ` • ${workout.estimated_duration_minutes} мин.`
                 : ''}
+              {workout.day_numbers?.length
+                ? ` • ${workout.day_numbers.map(d => DAYS_OF_WEEK_SHORT_MK[d - 1]).join(', ')}`
+                : ' • без ден'}
             </Text>
           </View>
           <TouchableOpacity
@@ -445,6 +366,16 @@ const ProgramDetailScreen: React.FC = () => {
             accessibilityLabel="Измени тренинг"
           >
             <Pencil size={16} color={colors.textMuted} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => handleDuplicateWorkout(workout)}
+            disabled={duplicatingId === workout.id}
+            style={styles.iconButton}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Копирај тренинг"
+          >
+            <Copy size={16} color={colors.textMuted} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => handleDeleteWorkout(workout)}
@@ -467,11 +398,20 @@ const ProgramDetailScreen: React.FC = () => {
             {exerciseCount === 0 ? (
               <Text style={styles.emptyExercisesText}>Нема додадени вежби</Text>
             ) : (
-              workout.workout_exercises.map(item => renderWorkoutExerciseRow(workout.id, item))
+              // Nestable variant · this sits inside the page's own
+              // NestableScrollContainer (accordion, not a hard virtualized
+              // list boundary), so drag can coordinate with the outer scroll.
+              <NestableDraggableFlatList
+                data={workout.workout_exercises}
+                keyExtractor={item => item.id}
+                renderItem={renderExerciseRow}
+                onDragEnd={({ data }) => handleReorderWorkoutExercises(workout.id, data)}
+                activationDistance={12}
+              />
             )}
             <TouchableOpacity
               style={styles.addExerciseButton}
-              onPress={() => openAddExerciseModal(workout.id)}
+              onPress={() => openExercisePicker(workout.id)}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Додади вежба"
@@ -485,7 +425,9 @@ const ProgramDetailScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <AmbientBackground />
+      <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <TouchableOpacity
           onPress={() => navigation.goBack()}
@@ -507,7 +449,7 @@ const ProgramDetailScreen: React.FC = () => {
       ) : error ? (
         <ErrorMessage message={error} onRetry={fetchWorkouts} />
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <NestableScrollContainer contentContainerStyle={styles.scrollContent}>
           {workouts.length === 0 ? (
             <EmptyState
               iconElement={<Dumbbell size={40} color={colors.textMuted} />}
@@ -517,7 +459,7 @@ const ProgramDetailScreen: React.FC = () => {
           ) : (
             workouts.map(renderWorkoutCard)
           )}
-        </ScrollView>
+        </NestableScrollContainer>
       )}
 
       {!loading && !error && (
@@ -525,190 +467,19 @@ const ProgramDetailScreen: React.FC = () => {
           <Button title="Нов тренинг" onPress={openNewWorkoutModal} variant="primary" fullWidth />
         </View>
       )}
-
-      {/* New / edit workout modal */}
-      <Modal
-        visible={workoutModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={closeWorkoutModal}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>
-              {editingWorkout ? 'Измени тренинг' : 'Нов тренинг'}
-            </Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <Input
-                label="Име"
-                required
-                value={workoutName}
-                onChangeText={setWorkoutName}
-                placeholder="пр. Туркање (Push)"
-              />
-              <Input
-                label="Опис"
-                value={workoutDescription}
-                onChangeText={setWorkoutDescription}
-                placeholder="Краток опис на тренингот..."
-                multiline
-                numberOfLines={3}
-              />
-              <Input
-                label="Времетраење (минути)"
-                value={workoutDuration}
-                onChangeText={setWorkoutDuration}
-                placeholder="пр. 60"
-                keyboardType="numeric"
-              />
-
-              {workoutFormError && <ErrorMessage message={workoutFormError} />}
-
-              <Button
-                title="Зачувај"
-                onPress={handleSaveWorkout}
-                variant="primary"
-                fullWidth
-                loading={savingWorkout}
-              />
-              <Button
-                title="Откажи"
-                onPress={closeWorkoutModal}
-                variant="outline"
-                fullWidth
-                style={styles.cancelButton}
-              />
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Add / edit workout-exercise modal */}
-      <Modal
-        visible={exerciseModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={closeExerciseModal}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>
-              {editingWorkoutExercise ? 'Измени вежба' : 'Додади вежба'}
-            </Text>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              {editingWorkoutExercise ? (
-                <Text style={styles.selectedExerciseName}>
-                  {editingWorkoutExercise.exercise?.name_mk || 'Вежба'}
-                </Text>
-              ) : selectedExercise ? (
-                <View style={styles.selectedExerciseRow}>
-                  <Text style={styles.selectedExerciseName} numberOfLines={1}>
-                    {selectedExercise.name_mk}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() => setSelectedExercise(null)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel="Промени вежба"
-                  >
-                    <Text style={styles.changeExerciseText}>Промени</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <>
-                  <Input
-                    value={exerciseSearch}
-                    onChangeText={setExerciseSearch}
-                    placeholder="Пребарај вежба..."
-                    leftIcon={<Search size={18} color={colors.textMuted} />}
-                  />
-                  <View style={styles.pickerList}>
-                    {filteredExercises.length === 0 ? (
-                      <Text style={styles.emptyExercisesText}>Нема пронајдени вежби</Text>
-                    ) : (
-                      filteredExercises.map(exercise => (
-                        <TouchableOpacity
-                          key={exercise.id}
-                          style={styles.pickerRow}
-                          onPress={() => setSelectedExercise(exercise)}
-                          activeOpacity={0.7}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Избери ${exercise.name_mk}`}
-                        >
-                          <Text style={styles.pickerRowText} numberOfLines={1}>
-                            {exercise.name_mk}
-                          </Text>
-                        </TouchableOpacity>
-                      ))
-                    )}
-                  </View>
-                </>
-              )}
-
-              {(editingWorkoutExercise || selectedExercise) && (
-                <>
-                  <View style={styles.numberRow}>
-                    <Input
-                      label="Серии"
-                      value={sets}
-                      onChangeText={setSets}
-                      keyboardType="numeric"
-                      containerStyle={styles.numberInput}
-                    />
-                    <Input
-                      label="Повторувања"
-                      value={reps}
-                      onChangeText={setReps}
-                      placeholder="пр. 8-10"
-                      containerStyle={styles.numberInput}
-                    />
-                    <Input
-                      label="Одмор (сек.)"
-                      value={restSeconds}
-                      onChangeText={setRestSeconds}
-                      keyboardType="numeric"
-                      containerStyle={styles.numberInput}
-                    />
-                  </View>
-                  <Text style={styles.repsHint}>Повторувања: пр. 8-10 или AMRAP</Text>
-                </>
-              )}
-
-              {exerciseFormError && <ErrorMessage message={exerciseFormError} />}
-
-              <Button
-                title="Зачувај"
-                onPress={handleSaveWorkoutExercise}
-                variant="primary"
-                fullWidth
-                loading={savingExercise}
-                disabled={!editingWorkoutExercise && !selectedExercise}
-              />
-              <Button
-                title="Откажи"
-                onPress={closeExerciseModal}
-                variant="outline"
-                fullWidth
-                style={styles.cancelButton}
-              />
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </View>
   );
 };
 
 const makeStyles = (c: AppColors) => StyleSheet.create({
-  safe: {
+  root: {
     flex: 1,
     backgroundColor: c.background,
+  },
+  safe: {
+    flex: 1,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',
@@ -774,12 +545,31 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   exerciseRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: SPACING.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: c.border,
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+    padding: SPACING.sm,
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.lg,
   },
-  exerciseInfo: {
+  exerciseRowActive: {
+    backgroundColor: c.primaryTint,
+    borderColor: c.primaryTintBorder,
+  },
+  exerciseRowThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: BORDER_RADIUS.md,
+    backgroundColor: c.surfaceHigh,
+  },
+  exerciseRowThumbEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exerciseRowInfo: {
     flex: 1,
+    minWidth: 0,
   },
   exerciseName: {
     fontFamily: FONTS.bodyMedium,
@@ -791,6 +581,18 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.xs,
     color: c.textMuted,
     marginTop: 2,
+  },
+  exerciseRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  cardIconButton: {
+    padding: SPACING.xs,
+  },
+  exerciseDragHandle: {
+    padding: SPACING.xs,
+    marginLeft: 2,
   },
   iconButton: {
     padding: SPACING.sm,
@@ -819,80 +621,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingVertical: SPACING.md,
     borderTopWidth: 1,
     borderTopColor: c.border,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  modalContent: {
-    backgroundColor: c.surfaceOpaque,
-    borderTopLeftRadius: BORDER_RADIUS.xxl,
-    borderTopRightRadius: BORDER_RADIUS.xxl,
-    padding: SPACING.lg,
-    maxHeight: '85%',
-  },
-  modalTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginBottom: SPACING.md,
-  },
-  pickerList: {
-    borderRadius: BORDER_RADIUS.lg,
-    backgroundColor: c.surfaceHigh,
-    borderWidth: 1,
-    borderColor: c.border,
-    marginBottom: SPACING.md,
-    maxHeight: 260,
-    overflow: 'hidden',
-    paddingHorizontal: SPACING.md,
-  },
-  pickerRow: {
-    paddingVertical: SPACING.sm + 2,
-    borderBottomWidth: 1,
-    borderBottomColor: c.border,
-  },
-  pickerRowText: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.text,
-  },
-  selectedExerciseRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  selectedExerciseName: {
-    flex: 1,
-    fontFamily: FONTS.bodyBold,
-    fontSize: FONTS.sizes.md,
-    color: c.primary,
-    marginBottom: SPACING.xs,
-  },
-  changeExerciseText: {
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.textSecondary,
-  },
-  numberRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  numberInput: {
-    flex: 1,
-  },
-  repsHint: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.xs,
-    color: c.textMuted,
-    marginTop: -SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  cancelButton: {
-    marginTop: SPACING.sm,
   },
 });
 

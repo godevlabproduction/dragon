@@ -1,5 +1,5 @@
 -- ============================================================
--- DRAGON — PHASE 2C: DEPTH
+-- DRAGON. PHASE 2C: DEPTH
 -- Foods DB, macro goals, coach meal plans (weekly template),
 -- share cards (posts/messages/dm_messages.card JSONB),
 -- exercise history + PR RPCs.
@@ -134,7 +134,7 @@ CHECK (char_length(content) > 0 OR card IS NOT NULL);
 -- (messages.content has no length CHECK; card-only coach messages use content = '')
 
 -- ============================================================
--- STRENGTH HISTORY + PR RPCs (SECURITY INVOKER — RLS applies:
+-- STRENGTH HISTORY + PR RPCs (SECURITY INVOKER. RLS applies:
 -- clients see own logs, trainers see all via existing policies)
 -- ============================================================
 CREATE OR REPLACE FUNCTION public.get_exercise_history(p_exercise_id UUID, p_user_id UUID DEFAULT NULL)

@@ -3,11 +3,11 @@
  *
  * Trainer-only screen for a single client: view/assign the current week's
  * plan, leave a weekly coach note, and review the client's progress
- * (weight trend, body measurements, progress photos, PRs) — all read-only.
+ * (weight trend, body measurements, progress photos, PRs) · all read-only.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, FlatList, ScrollView, ActivityIndicator, Modal } from 'react-native';
 import { Image } from 'expo-image';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import {
@@ -18,30 +18,45 @@ import {
   MessageCircle,
   Dumbbell,
   Utensils,
+  Apple,
   Camera,
   Trophy,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react-native';
-import { startOfWeek, endOfWeek, format } from 'date-fns';
+import { startOfWeek, addDays, subDays, format } from 'date-fns';
 import { mk } from 'date-fns/locale';
 import { ScreenContainer, ScreenErrorBoundary, TrendLineChart, TrendPoint } from '../../components/ui';
 import { MeasurementsCard } from '../../components/progress/MeasurementsCard';
-import { Button, Input } from '../../components/common';
+import { Button, Input, DatePill, EmptyState } from '../../components/common';
+import FoodListCard, { macroLine } from '../../components/nutrition/FoodListCard';
 import { supabase } from '../../services/supabase';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useMealPlanBuilder } from '../../hooks/useMealPlanBuilder';
 import { useProgressPhotos } from '../../hooks/useProgressPhotos';
 import { usePrs } from '../../hooks/useExerciseHistory';
-import { formatDateMK } from '../../utils/formatters';
-import { FONTS, SPACING, DAYS_OF_WEEK_MK, PHOTO_TYPE_LABELS_MK } from '../../utils/constants';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import { formatDateMK, formatKgMK, localDateString } from '../../utils/formatters';
+import { hapticSelect } from '../../utils/haptics';
+import { FONTS, SPACING, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK, PHOTO_TYPE_LABELS_MK } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import type { Program, ProgressEntry, Workout, SetData } from '../../types/database';
+import type { Program, ProgressEntry, Workout, SetData, NutritionEntry } from '../../types/database';
 
 type TrainerClientDetailParams = {
   TrainerClientDetail: { clientId: string; clientName: string };
 };
 
 type TrainerClientDetailRouteProp = RouteProp<TrainerClientDetailParams, 'TrainerClientDetail'>;
+
+interface WeeklyPlanDayRow {
+  id: string;
+  day_number: number;
+  day_name: string;
+  workout_id: string | null;
+  is_rest_day: boolean;
+  workout: { id: string; name: string } | null;
+}
 
 interface WeeklyPlanRow {
   id: string;
@@ -54,19 +69,174 @@ interface WeeklyPlanRow {
   assigned_by: string;
   created_at: string;
   program?: { name: string } | null;
+  workout_days?: WeeklyPlanDayRow[];
 }
 
-const WORKOUT_DAY_NUMBERS = [1, 3, 5]; // Пон / Сре / Пет
+/**
+ * Build the week's 7 workout_days rows from a program's workouts, honoring
+ * each workout's own day_numbers (set via the weekly grid) instead of
+ * forcing a fixed Mon/Wed/Fri template. A workout placed on several days
+ * (e.g. Грб/Бицепс run twice a week) claims every one of its open days · the
+ * same workout_id ends up on more than one output row, sharing one workout
+ * rather than duplicating it. Workouts without any explicit day (or whose
+ * requested days all collided) fill whatever days are still open, in order,
+ * so nothing gets silently dropped.
+ */
+const buildWorkoutDayRows = (
+  workoutList: { id: string; day_numbers: number[] | null }[],
+  weeklyPlanId: string
+) => {
+  const assigned = new Map<number, { id: string }>();
+  const unplaced: { id: string }[] = [];
+  for (const w of workoutList) {
+    const validDays = [...new Set(w.day_numbers ?? [])].filter(d => d >= 1 && d <= 7);
+    if (validDays.length === 0) {
+      unplaced.push(w);
+      continue;
+    }
+    let placedAny = false;
+    for (const day of validDays) {
+      if (!assigned.has(day)) {
+        assigned.set(day, w);
+        placedAny = true;
+      }
+    }
+    if (!placedAny) unplaced.push(w);
+  }
+  for (let day = 1; day <= 7 && unplaced.length; day++) {
+    if (!assigned.has(day)) assigned.set(day, unplaced.shift()!);
+  }
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const dayNumber = index + 1;
+    const workout = assigned.get(dayNumber);
+    return {
+      weekly_plan_id: weeklyPlanId,
+      day_number: dayNumber,
+      day_name: DAYS_OF_WEEK_MK[index],
+      workout_id: workout?.id ?? null,
+      is_rest_day: !workout,
+    };
+  });
+};
 
 const formatWeight = (value: number): string => {
   return value.toFixed(1).replace('.', ',');
 };
 
+/**
+ * One assigned program's card: day grid, its own coach note (each
+ * concurrently-assigned plan keeps its own note), and a remove action.
+ * Owns its note-editing state locally so several of these can coexist on
+ * the screen without a shared "selected plan" concept.
+ */
+function PlanCard({
+  plan,
+  colors,
+  styles,
+  removing,
+  onOpenMove,
+  onRemove,
+  onSaved,
+}: {
+  plan: WeeklyPlanRow;
+  colors: AppColors;
+  styles: ReturnType<typeof makeStyles>;
+  removing: boolean;
+  onOpenMove: (plan: WeeklyPlanRow, day: WeeklyPlanDayRow) => void;
+  onRemove: (plan: WeeklyPlanRow) => void;
+  onSaved: () => void;
+}) {
+  const [noteText, setNoteText] = useState(plan.coach_notes ?? '');
+  const [savingNote, setSavingNote] = useState(false);
+
+  useEffect(() => {
+    setNoteText(plan.coach_notes ?? '');
+  }, [plan.id, plan.coach_notes]);
+
+  const handleSaveNote = async () => {
+    setSavingNote(true);
+    try {
+      const { error: updateError } = await supabase
+        .from('weekly_plans')
+        .update({ coach_notes: noteText })
+        .eq('id', plan.id);
+      if (updateError) throw updateError;
+      onSaved();
+    } catch (err: any) {
+      console.error('❌ Error saving note:', err);
+      Alert.alert('Грешка', err.message || 'Не успеа зачувувањето на забелешката.');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHeaderRowBetween}>
+        <View style={styles.cardHeaderLeft}>
+          <CalendarDays size={18} color={colors.primary} />
+          <Text style={styles.cardTitle}>{plan.program?.name || 'Програма'}</Text>
+        </View>
+        <TouchableOpacity onPress={() => onRemove(plan)} disabled={removing} hitSlop={8}>
+          <Text style={styles.openLinkText}>{removing ? 'Се отстранува…' : 'Отстрани'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.dayGridRow}>
+        {DAYS_OF_WEEK_SHORT_MK.map((label, index) => {
+          const dayNumber = index + 1;
+          const dayData = plan.workout_days?.find(d => d.day_number === dayNumber);
+          const workoutName = dayData && !dayData.is_rest_day ? dayData.workout?.name : null;
+          return (
+            <TouchableOpacity
+              key={dayNumber}
+              style={[styles.dayCell, workoutName && styles.dayCellActive]}
+              activeOpacity={0.7}
+              disabled={!dayData}
+              onPress={() => dayData && onOpenMove(plan, dayData)}
+            >
+              <Text style={styles.dayCellLabel}>{label.toUpperCase()}</Text>
+              <Text style={styles.dayCellValue} numberOfLines={2}>
+                {workoutName || 'Одмор'}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      <Text style={styles.dayGridHint}>Допри ден за да ја преместиш тренинг на друг ден.</Text>
+
+      <Input
+        value={noteText}
+        onChangeText={setNoteText}
+        placeholder="Внесете забелешка за клиентот..."
+        multiline
+        numberOfLines={3}
+        containerStyle={styles.noteInput}
+      />
+      <Button
+        title="Зачувај забелешка"
+        onPress={handleSaveNote}
+        variant="secondary"
+        loading={savingNote}
+        disabled={noteText === (plan.coach_notes ?? '')}
+        fullWidth
+      />
+    </View>
+  );
+}
+
+interface LoggedExerciseRow {
+  name: string;
+  sets: SetData[];
+}
+
 interface RecentLogRow {
   id: string;
   completedAt: string;
   workoutName: string;
-  totalKg: number;
+  setsCount: number;
+  exercises: LoggedExerciseRow[];
 }
 
 interface MealPlanAssignmentRow {
@@ -89,10 +259,16 @@ const TrainerClientDetailContent: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [currentPlan, setCurrentPlan] = useState<WeeklyPlanRow | null>(null);
+  /** Every program currently assigned to this client · a client can have
+   * several concurrent plans now. */
+  const [currentPlans, setCurrentPlans] = useState<WeeklyPlanRow[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [selectedProgramId, setSelectedProgramId] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [removingPlanId, setRemovingPlanId] = useState<string | null>(null);
+  const [moveModalPlan, setMoveModalPlan] = useState<WeeklyPlanRow | null>(null);
+  const [moveModalDay, setMoveModalDay] = useState<WeeklyPlanDayRow | null>(null);
+  const [moving, setMoving] = useState(false);
 
   const [mealAssignment, setMealAssignment] = useState<MealPlanAssignmentRow | null>(null);
   const [mealCompliance, setMealCompliance] = useState<{ eaten: number; planned: number } | null>(null);
@@ -100,17 +276,21 @@ const TrainerClientDetailContent: React.FC = () => {
   const [assigningMeal, setAssigningMeal] = useState(false);
   const [unassigningMeal, setUnassigningMeal] = useState(false);
 
-  const [noteText, setNoteText] = useState('');
-  const [savingNote, setSavingNote] = useState(false);
-
   const [progressEntries, setProgressEntries] = useState<ProgressEntry[]>([]);
   const [recentLogs, setRecentLogs] = useState<RecentLogRow[]>([]);
+  const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [startingChat, setStartingChat] = useState(false);
 
+  const [nutritionEntries, setNutritionEntries] = useState<NutritionEntry[]>([]);
+  const [selectedNutritionDate, setSelectedNutritionDate] = useState<string>(() => localDateString());
+  const nutritionDefaultSetRef = useRef(false);
+
   const weekStart = useMemo(() => startOfWeek(new Date(), { weekStartsOn: 1 }), []);
-  const weekEnd = useMemo(() => endOfWeek(new Date(), { weekStartsOn: 1 }), []);
-  const weekStartStr = useMemo(() => weekStart.toISOString().split('T')[0], [weekStart]);
-  const weekEndStr = useMemo(() => weekEnd.toISOString().split('T')[0], [weekEnd]);
+  const weekStartStr = useMemo(() => localDateString(weekStart), [weekStart]);
+
+  const last7Dates = useMemo(() => Array.from({ length: 7 }, (_, i) => subDays(new Date(), 6 - i)), []);
+  const sevenDaysAgoStr = useMemo(() => localDateString(last7Dates[0]), [last7Dates]);
+  const todayStr = useMemo(() => localDateString(last7Dates[6]), [last7Dates]);
 
   const fetchData = useCallback(async () => {
     try {
@@ -121,12 +301,12 @@ const TrainerClientDetailContent: React.FC = () => {
         await Promise.all([
           supabase
             .from('weekly_plans')
-            .select('*, program:programs(name)')
+            .select(
+              '*, program:programs(name), workout_days(id, day_number, day_name, workout_id, is_rest_day, workout:workouts(id, name))'
+            )
             .eq('user_id', clientId)
             .eq('start_date', weekStartStr)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
+            .order('created_at', { ascending: false }),
           supabase.from('programs').select('*').order('created_at', { ascending: false }),
           supabase
             .from('progress_entries')
@@ -148,9 +328,7 @@ const TrainerClientDetailContent: React.FC = () => {
       if (progressResult.error) throw progressResult.error;
       if (mealAssignmentResult.error) throw mealAssignmentResult.error;
 
-      const plan = (planResult.data as WeeklyPlanRow | null) || null;
-      setCurrentPlan(plan);
-      setNoteText(plan?.coach_notes || '');
+      setCurrentPlans((planResult.data as WeeklyPlanRow[]) || []);
       setPrograms(programsResult.data || []);
       setProgressEntries(progressResult.data || []);
       setMealAssignment((mealAssignmentResult.data as unknown as MealPlanAssignmentRow | null) || null);
@@ -177,16 +355,27 @@ const TrainerClientDetailContent: React.FC = () => {
         const logIds = logRows.map(row => row.id);
         const { data: logExercises, error: logExercisesError } = await supabase
           .from('workout_log_exercises')
-          .select('workout_log_id, sets_completed')
-          .in('workout_log_id', logIds);
+          .select('workout_log_id, sets_completed, exercise:exercises(name_mk)')
+          .in('workout_log_id', logIds)
+          .order('created_at', { ascending: true });
 
         if (logExercisesError) throw logExercisesError;
 
-        const totalsByLog: Record<string, number> = {};
-        (logExercises || []).forEach((row: { workout_log_id: string; sets_completed: SetData[] }) => {
+        const logExerciseRows = (logExercises || []) as unknown as {
+          workout_log_id: string;
+          sets_completed: SetData[];
+          exercise: { name_mk: string } | null;
+        }[];
+
+        const setsByLog: Record<string, number> = {};
+        const exercisesByLog: Record<string, LoggedExerciseRow[]> = {};
+        logExerciseRows.forEach(row => {
           const sets = row.sets_completed || [];
-          const total = sets.reduce((sum, set) => sum + (set.weight_kg || 0) * (set.reps || 0), 0);
-          totalsByLog[row.workout_log_id] = (totalsByLog[row.workout_log_id] || 0) + total;
+          setsByLog[row.workout_log_id] = (setsByLog[row.workout_log_id] || 0) + sets.length;
+          (exercisesByLog[row.workout_log_id] ||= []).push({
+            name: row.exercise?.name_mk || 'Вежба',
+            sets,
+          });
         });
 
         setRecentLogs(
@@ -194,11 +383,40 @@ const TrainerClientDetailContent: React.FC = () => {
             id: row.id,
             completedAt: row.completed_at,
             workoutName: row.workout?.name || 'Тренинг',
-            totalKg: totalsByLog[row.id] || 0,
+            setsCount: setsByLog[row.id] || 0,
+            exercises: exercisesByLog[row.id] || [],
           }))
         );
       } else {
         setRecentLogs([]);
+      }
+
+      // Nutrition log · last 7 days.
+      const { data: nutritionRows, error: nutritionError } = await supabase
+        .from('nutrition_entries')
+        .select('id, user_id, name, calories, protein_g, carbs_g, fat_g, eaten_at, meal_plan_item_id, created_at')
+        .eq('user_id', clientId)
+        .gte('eaten_at', sevenDaysAgoStr)
+        .lte('eaten_at', todayStr)
+        .order('created_at', { ascending: true });
+
+      if (nutritionError) throw nutritionError;
+
+      const entries = (nutritionRows as NutritionEntry[]) || [];
+      setNutritionEntries(entries);
+
+      if (!nutritionDefaultSetRef.current) {
+        nutritionDefaultSetRef.current = true;
+        const hasToday = entries.some(e => e.eaten_at === todayStr);
+        if (hasToday || entries.length === 0) {
+          setSelectedNutritionDate(todayStr);
+        } else {
+          const mostRecent = entries.reduce(
+            (latest, e) => (e.eaten_at > latest ? e.eaten_at : latest),
+            entries[0].eaten_at
+          );
+          setSelectedNutritionDate(mostRecent);
+        }
       }
     } catch (err: any) {
       console.error('❌ Error fetching client detail:', err);
@@ -206,11 +424,16 @@ const TrainerClientDetailContent: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [clientId, weekStartStr]);
+  }, [clientId, weekStartStr, sevenDaysAgoStr, todayStr]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Refetch whenever this screen regains focus · fetchData only otherwise
+  // runs on mount, so re-opening the same client after assigning/removing a
+  // plan elsewhere (or from a different session) would show stale state.
+  useFocusRefetch(fetchData);
 
   const createPlanForProgram = async (programId: string) => {
     if (!user) return;
@@ -227,42 +450,37 @@ const TrainerClientDetailContent: React.FC = () => {
       if (workoutsError) throw workoutsError;
 
       const workoutList: Workout[] = workouts || [];
+      const totalWeeks = Math.max(1, programs.find((p) => p.id === programId)?.duration_weeks || 1);
 
-      const { data: newPlan, error: planError } = await supabase
-        .from('weekly_plans')
-        .insert({
-          user_id: clientId,
-          program_id: programId,
-          week_number: 1,
-          start_date: weekStartStr,
-          end_date: weekEndStr,
-          assigned_by: user.id,
-        })
-        .select()
-        .single();
+      // Assign every week of the program upfront, each repeating the same
+      // day/workout layout, so a 4-week program shows all 4 weeks right
+      // away instead of only ever having week 1.
+      for (let week = 1; week <= totalWeeks; week++) {
+        const weekMonday = addDays(weekStart, (week - 1) * 7);
+        const weekSunday = addDays(weekMonday, 6);
 
-      if (planError) throw planError;
+        const { data: newPlan, error: planError } = await supabase
+          .from('weekly_plans')
+          .insert({
+            user_id: clientId,
+            program_id: programId,
+            week_number: week,
+            start_date: localDateString(weekMonday),
+            end_date: localDateString(weekSunday),
+            assigned_by: user.id,
+          })
+          .select()
+          .single();
 
-      const workoutDayRows = Array.from({ length: 7 }, (_, index) => {
-        const dayNumber = index + 1;
-        const dayName = DAYS_OF_WEEK_MK[index];
-        const slotIndex = WORKOUT_DAY_NUMBERS.indexOf(dayNumber);
-        const hasWorkoutSlot = slotIndex !== -1 && workoutList.length > 0;
-        const workoutId = hasWorkoutSlot ? workoutList[slotIndex % workoutList.length].id : null;
+        if (planError) throw planError;
 
-        return {
-          weekly_plan_id: newPlan.id,
-          day_number: dayNumber,
-          day_name: dayName,
-          workout_id: workoutId,
-          is_rest_day: !workoutId,
-        };
-      });
+        const workoutDayRows = buildWorkoutDayRows(workoutList, newPlan.id);
 
-      const { error: daysError } = await supabase.from('workout_days').insert(workoutDayRows);
-      if (daysError) throw daysError;
+        const { error: daysError } = await supabase.from('workout_days').insert(workoutDayRows);
+        if (daysError) throw daysError;
+      }
 
-      Alert.alert('Успешно', 'Програмата е доделена за оваа недела.');
+      Alert.alert('Успешно', 'Програмата е доделена.');
       setSelectedProgramId(null);
       await fetchData();
     } catch (err: any) {
@@ -273,34 +491,93 @@ const TrainerClientDetailContent: React.FC = () => {
     }
   };
 
+  /**
+   * Assigning is always additive · a client can have several concurrent
+   * programs. Guards only against assigning the exact same program twice
+   * while it's already running.
+   */
   const handleAssignProgram = () => {
     if (!selectedProgramId) return;
+    if (currentPlans.some((p) => p.program_id === selectedProgramId)) {
+      Alert.alert('Веќе доделена', 'Оваа програма веќе е доделена на клиентот.');
+      return;
+    }
+    createPlanForProgram(selectedProgramId);
+  };
 
-    if (currentPlan) {
-      Alert.alert('Замени постоечки план?', 'Клиентот веќе има доделен план за оваа недела.', [
+  /** Remove one specific program from the client's concurrently-assigned
+   * plans, leaving any others untouched. */
+  const handleRemoveProgram = (plan: WeeklyPlanRow) => {
+    if (!plan.program_id) return;
+    Alert.alert(
+      'Отстрани програма?',
+      `„${plan.program?.name ?? 'Програма'}“ ќе биде отстранета од клиентот.`,
+      [
         { text: 'Откажи', style: 'cancel' },
         {
-          text: 'Замени',
+          text: 'Отстрани',
           style: 'destructive',
           onPress: async () => {
+            setRemovingPlanId(plan.id);
             try {
-              setAssigning(true);
               const { error: deleteError } = await supabase
                 .from('weekly_plans')
                 .delete()
-                .eq('id', currentPlan.id);
+                .eq('user_id', clientId)
+                .eq('program_id', plan.program_id as string)
+                .gte('start_date', weekStartStr);
               if (deleteError) throw deleteError;
-              await createPlanForProgram(selectedProgramId);
+              await fetchData();
             } catch (err: any) {
-              console.error('❌ Error replacing plan:', err);
-              Alert.alert('Грешка', err.message || 'Не успеа бришењето на постојниот план.');
-              setAssigning(false);
+              console.error('❌ Error removing program:', err);
+              Alert.alert('Грешка', err.message || 'Не успеа отстранувањето.');
+            } finally {
+              setRemovingPlanId(null);
             }
           },
         },
+      ]
+    );
+  };
+
+  /**
+   * Move this client's workout from moveModalDay onto another day of the
+   * same week (e.g. couldn't train Thursday · coach moves it to Friday).
+   * Swaps the two workout_days rows' content rather than reassigning
+   * day_number, so a target day that already has a workout trades places
+   * instead of losing it. Only affects this one client's plan · workout_days
+   * rows are per-weekly_plan, never shared with another client on the same
+   * program.
+   */
+  const handleMoveWorkout = async (targetDayNumber: number) => {
+    if (!moveModalDay || moving) return;
+    const planDays = moveModalPlan?.workout_days ?? [];
+    const targetDay = planDays.find(d => d.day_number === targetDayNumber);
+    if (!targetDay) return;
+
+    setMoving(true);
+    try {
+      const [sourceRes, targetRes] = await Promise.all([
+        supabase
+          .from('workout_days')
+          .update({ workout_id: targetDay.workout_id ?? null, is_rest_day: targetDay.is_rest_day })
+          .eq('id', moveModalDay.id),
+        supabase
+          .from('workout_days')
+          .update({ workout_id: moveModalDay.workout_id ?? null, is_rest_day: moveModalDay.is_rest_day })
+          .eq('id', targetDay.id),
       ]);
-    } else {
-      createPlanForProgram(selectedProgramId);
+      if (sourceRes.error) throw sourceRes.error;
+      if (targetRes.error) throw targetRes.error;
+
+      setMoveModalDay(null);
+      setMoveModalPlan(null);
+      await fetchData();
+    } catch (err: any) {
+      console.error('❌ Error moving workout day:', err);
+      Alert.alert('Грешка', err.message || 'Преместувањето не успеа.');
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -325,7 +602,7 @@ const TrainerClientDetailContent: React.FC = () => {
               console.error('❌ Error assigning meal plan:', err);
               Alert.alert('Грешка', err.message || 'Не успеа доделувањето на планот.');
               // assign() may have deactivated the old assignment before the
-              // insert failed — refetch so the screen reflects the real DB
+              // insert failed · refetch so the screen reflects the real DB
               // state instead of keeping the old plan on display.
               await fetchData();
             } finally {
@@ -362,28 +639,6 @@ const TrainerClientDetailContent: React.FC = () => {
         },
       ]
     );
-  };
-
-  const handleSaveNote = async () => {
-    if (!currentPlan) return;
-
-    try {
-      setSavingNote(true);
-      const { error: updateError } = await supabase
-        .from('weekly_plans')
-        .update({ coach_notes: noteText })
-        .eq('id', currentPlan.id);
-
-      if (updateError) throw updateError;
-
-      Alert.alert('Успешно', 'Забелешката е зачувана.');
-      await fetchData();
-    } catch (err: any) {
-      console.error('❌ Error saving note:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа зачувувањето на забелешката.');
-    } finally {
-      setSavingNote(false);
-    }
   };
 
   const handleMessageClient = async () => {
@@ -438,6 +693,46 @@ const TrainerClientDetailContent: React.FC = () => {
     [prs]
   );
 
+  const toggleLogExpanded = (logId: string) => {
+    hapticSelect();
+    setExpandedLogId(prev => (prev === logId ? null : logId));
+  };
+
+  const selectedDayEntries = useMemo(
+    () => nutritionEntries.filter(e => e.eaten_at === selectedNutritionDate),
+    [nutritionEntries, selectedNutritionDate]
+  );
+
+  const selectedDayTotals = useMemo(
+    () =>
+      selectedDayEntries.reduce(
+        (acc, e) => ({
+          kcal: acc.kcal + (e.calories || 0),
+          protein: acc.protein + (e.protein_g || 0),
+          carbs: acc.carbs + (e.carbs_g || 0),
+          fat: acc.fat + (e.fat_g || 0),
+        }),
+        { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+      ),
+    [selectedDayEntries]
+  );
+
+  const renderPhotoItem = useCallback(
+    ({ item: photo }: { item: (typeof photos)[number] }) => (
+      <View style={styles.photoCard}>
+        <Image source={{ uri: photo.photo_url }} style={styles.photoImage} />
+        <View style={styles.photoOverlay} />
+        <View style={styles.photoLabelWrap}>
+          <Text style={styles.photoLabel}>
+            {PHOTO_TYPE_LABELS_MK[photo.photo_type] || photo.photo_type}
+          </Text>
+          <Text style={styles.photoDate}>{formatDateMK(photo.taken_at)}</Text>
+        </View>
+      </View>
+    ),
+    [styles]
+  );
+
   return (
     <ScreenContainer loading={loading} error={error} onRetry={fetchData} hasDock={false}>
       <View style={styles.headerRow}>
@@ -456,23 +751,32 @@ const TrainerClientDetailContent: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Current week plan status */}
-      <View style={styles.card}>
-        <View style={styles.cardHeaderRow}>
-          <CalendarDays size={18} color={colors.primary} />
-          <Text style={styles.cardTitle}>План за оваа недела</Text>
-        </View>
-        {currentPlan ? (
-          <>
-            <Text style={styles.planName}>{currentPlan.program?.name || 'Програма'}</Text>
-            {currentPlan.coach_notes ? (
-              <Text style={styles.planNote}>{currentPlan.coach_notes}</Text>
-            ) : null}
-          </>
-        ) : (
+      {/* Currently assigned programs · a client can have several at once */}
+      {currentPlans.length === 0 ? (
+        <View style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <CalendarDays size={18} color={colors.primary} />
+            <Text style={styles.cardTitle}>Програми</Text>
+          </View>
           <Text style={styles.planEmpty}>Нема доделен план</Text>
-        )}
-      </View>
+        </View>
+      ) : (
+        currentPlans.map(plan => (
+          <PlanCard
+            key={plan.id}
+            plan={plan}
+            colors={colors}
+            styles={styles}
+            removing={removingPlanId === plan.id}
+            onOpenMove={(p, day) => {
+              setMoveModalPlan(p);
+              setMoveModalDay(day);
+            }}
+            onRemove={handleRemoveProgram}
+            onSaved={fetchData}
+          />
+        ))
+      )}
 
       {/* Assign program */}
       <View style={styles.card}>
@@ -507,7 +811,7 @@ const TrainerClientDetailContent: React.FC = () => {
         )}
 
         <Button
-          title="Додели за оваа недела"
+          title="Додели план"
           onPress={handleAssignProgram}
           variant="primary"
           disabled={!selectedProgramId}
@@ -580,27 +884,56 @@ const TrainerClientDetailContent: React.FC = () => {
         )}
       </View>
 
-      {/* Weekly coach note */}
-      {currentPlan && (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Забелешка за неделата</Text>
-          <Input
-            value={noteText}
-            onChangeText={setNoteText}
-            placeholder="Внесете забелешка за клиентот..."
-            multiline
-            numberOfLines={4}
-            containerStyle={styles.noteInput}
-          />
-          <Button
-            title="Зачувај забелешка"
-            onPress={handleSaveNote}
-            variant="primary"
-            loading={savingNote}
-            fullWidth
-          />
+      {/* Исхрана · нутритивен дневник */}
+      <View style={styles.card}>
+        <View style={styles.cardHeaderRow}>
+          <Apple size={18} color={colors.primary} />
+          <Text style={styles.cardTitle}>Исхрана</Text>
         </View>
-      )}
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.nutritionDayRow}
+        >
+          {last7Dates.map(date => {
+            const dateStr = localDateString(date);
+            const isActive = dateStr === selectedNutritionDate;
+            return (
+              <DatePill
+                key={dateStr}
+                date={date}
+                active={isActive}
+                onPress={() => setSelectedNutritionDate(dateStr)}
+              />
+            );
+          })}
+        </ScrollView>
+
+        {selectedDayEntries.length === 0 ? (
+          <EmptyState title="Нема запишана исхрана за овој ден." />
+        ) : (
+          <>
+            <View style={styles.nutritionTotalsRow}>
+              <Text style={styles.nutritionTotalsKcal}>
+                {Math.round(selectedDayTotals.kcal)}
+                <Text style={styles.nutritionTotalsKcalUnit}> кал</Text>
+              </Text>
+              <Text style={styles.nutritionTotalsMacros}>
+                П {Math.round(selectedDayTotals.protein)} г · Ј {Math.round(selectedDayTotals.carbs)} г · М{' '}
+                {Math.round(selectedDayTotals.fat)} г
+              </Text>
+            </View>
+
+            <View style={styles.nutritionEntriesList}>
+              {selectedDayEntries.map(entry => (
+                <FoodListCard key={entry.id} title={entry.name} macros={macroLine(entry)} />
+              ))}
+            </View>
+          </>
+        )}
+      </View>
+
 
       {/* Recent workouts */}
       <View style={styles.card}>
@@ -612,22 +945,63 @@ const TrainerClientDetailContent: React.FC = () => {
           <Text style={styles.planEmpty}>Нема тренинзи</Text>
         ) : (
           <View style={styles.logsList}>
-            {recentLogs.map((log, index) => (
-              <View key={log.id}>
-                <View style={styles.logRow}>
-                  <View style={styles.logInfo}>
-                    <Text style={styles.logName} numberOfLines={1}>
-                      {log.workoutName}
-                    </Text>
-                    <Text style={styles.logDate}>
-                      {format(new Date(log.completedAt), 'd MMMM', { locale: mk })}
-                    </Text>
-                  </View>
-                  <Text style={styles.logWeight}>{Math.round(log.totalKg)} кг</Text>
+            {recentLogs.map((log, index) => {
+              const isExpanded = expandedLogId === log.id;
+              return (
+                <View key={log.id}>
+                  <TouchableOpacity
+                    style={styles.logRow}
+                    onPress={() => toggleLogExpanded(log.id)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: isExpanded }}
+                    accessibilityLabel={`${log.workoutName}, ${format(new Date(log.completedAt), 'd MMMM', { locale: mk })}`}
+                  >
+                    <View style={styles.logInfo}>
+                      <Text style={styles.logName} numberOfLines={1}>
+                        {log.workoutName}
+                      </Text>
+                      <Text style={styles.logDate}>
+                        {format(new Date(log.completedAt), 'd MMMM', { locale: mk })}
+                      </Text>
+                    </View>
+                    <View style={styles.logRowRight}>
+                      <Text style={styles.logWeight}>{log.setsCount} сетови</Text>
+                      {isExpanded ? (
+                        <ChevronUp size={16} color={colors.textMuted} />
+                      ) : (
+                        <ChevronDown size={16} color={colors.textMuted} />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+
+                  {isExpanded && (
+                    <View style={styles.logDetail}>
+                      {log.exercises.length === 0 ? (
+                        <Text style={styles.logDetailEmpty}>Нема запишани вежби.</Text>
+                      ) : (
+                        log.exercises.map((exercise, exIndex) => (
+                          <View key={`${log.id}-${exIndex}`} style={styles.exerciseBlock}>
+                            <Text style={styles.exerciseName} numberOfLines={1}>
+                              {exercise.name}
+                            </Text>
+                            <Text style={styles.setsLine}>
+                              {exercise.sets.length === 0
+                                ? 'Нема сетови'
+                                : exercise.sets
+                                    .map(s => `${formatKgMK(s.weight_kg || 0)} × ${s.reps || 0}`)
+                                    .join(' · ')}
+                            </Text>
+                          </View>
+                        ))
+                      )}
+                    </View>
+                  )}
+
+                  {index < recentLogs.length - 1 && <View style={styles.divider} />}
                 </View>
-                {index < recentLogs.length - 1 && <View style={styles.divider} />}
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
       </View>
@@ -680,20 +1054,14 @@ const TrainerClientDetailContent: React.FC = () => {
         ) : photos.length === 0 ? (
           <Text style={styles.planEmpty}>Нема фотографии</Text>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photosRow}>
-            {photos.slice(0, 12).map(photo => (
-              <View key={photo.id} style={styles.photoCard}>
-                <Image source={{ uri: photo.photo_url }} style={styles.photoImage} />
-                <View style={styles.photoOverlay} />
-                <View style={styles.photoLabelWrap}>
-                  <Text style={styles.photoLabel}>
-                    {PHOTO_TYPE_LABELS_MK[photo.photo_type] || photo.photo_type}
-                  </Text>
-                  <Text style={styles.photoDate}>{formatDateMK(photo.taken_at)}</Text>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
+          <FlatList
+            data={photos.slice(0, 12)}
+            keyExtractor={p => p.id}
+            renderItem={renderPhotoItem}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.photosRow}
+          />
         )}
       </View>
 
@@ -729,6 +1097,60 @@ const TrainerClientDetailContent: React.FC = () => {
           </View>
         )}
       </View>
+
+      <Modal
+        visible={moveModalDay != null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setMoveModalDay(null);
+          setMoveModalPlan(null);
+        }}
+      >
+        <View style={styles.moveOverlay}>
+          <View style={styles.moveSheet}>
+            <Text style={styles.moveTitle}>Премести на друг ден</Text>
+            <Text style={styles.moveSubtitle}>
+              {moveModalDay?.is_rest_day
+                ? `Одмор на ${moveModalDay ? DAYS_OF_WEEK_MK[moveModalDay.day_number - 1] : ''}`
+                : `${moveModalDay?.workout?.name ?? 'Тренингот'} моментално е на ${
+                    moveModalDay ? DAYS_OF_WEEK_MK[moveModalDay.day_number - 1] : ''
+                  }.`}
+            </Text>
+            <View style={styles.moveList}>
+              {(moveModalPlan?.workout_days ?? [])
+                .filter(d => d.day_number !== moveModalDay?.day_number)
+                .sort((a, b) => a.day_number - b.day_number)
+                .map((d, index, arr) => (
+                  <TouchableOpacity
+                    key={d.day_number}
+                    style={[styles.moveRow, index === arr.length - 1 && styles.moveRowLast]}
+                    activeOpacity={0.7}
+                    disabled={moving}
+                    onPress={() => handleMoveWorkout(d.day_number)}
+                  >
+                    <Text style={styles.moveRowDay}>{DAYS_OF_WEEK_MK[d.day_number - 1]}</Text>
+                    <Text
+                      style={[styles.moveRowStatus, !d.is_rest_day && styles.moveRowStatusBusy]}
+                    >
+                      {d.is_rest_day ? 'Одмор · слободно' : `Замени со „${d.workout?.name ?? 'тренинг'}“`}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+            </View>
+            <TouchableOpacity
+              style={styles.moveCancel}
+              onPress={() => {
+                setMoveModalDay(null);
+                setMoveModalPlan(null);
+              }}
+              disabled={moving}
+            >
+              <Text style={styles.moveCancelText}>{moving ? '…' : 'Откажи'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 };
@@ -754,7 +1176,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     marginBottom: SPACING.md,
   },
   header: {
-    fontSize: FONTS.sizes.xxl,
+    fontSize: FONTS.sizes.xl,
     fontFamily: FONTS.heading,
     color: c.text,
     flexShrink: 1,
@@ -831,6 +1253,115 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.body,
     color: c.textMuted,
   },
+  dayGridRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 12,
+  },
+  dayCell: {
+    flexBasis: '13%',
+    flexGrow: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  dayCellActive: {
+    backgroundColor: c.primaryTint,
+    borderColor: c.primaryTintBorder,
+  },
+  dayCellLabel: {
+    fontSize: FONTS.sizes.xs,
+    fontFamily: FONTS.bodyBold,
+    color: c.textMuted,
+    marginBottom: 2,
+  },
+  dayCellValue: {
+    fontSize: 10,
+    fontFamily: FONTS.bodyMedium,
+    color: c.text,
+    textAlign: 'center',
+  },
+  dayGridHint: {
+    fontSize: FONTS.sizes.xs,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+    marginTop: 8,
+  },
+  moveOverlay: {
+    flex: 1,
+    backgroundColor: c.scrim,
+    justifyContent: 'center',
+    padding: SPACING.xl,
+  },
+  moveSheet: {
+    backgroundColor: c.surfaceOpaque,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: c.border,
+    padding: SPACING.xl,
+  },
+  moveTitle: {
+    fontFamily: FONTS.heading,
+    fontSize: FONTS.sizes.lg,
+    color: c.text,
+    marginBottom: SPACING.xs,
+  },
+  moveSubtitle: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.sm,
+    color: c.textMuted,
+    lineHeight: 20,
+    marginBottom: SPACING.md,
+  },
+  moveList: {
+    borderRadius: 12,
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+    overflow: 'hidden',
+    marginBottom: SPACING.md,
+  },
+  moveRow: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: c.border,
+  },
+  moveRowLast: {
+    borderBottomWidth: 0,
+  },
+  moveRowDay: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: FONTS.sizes.sm,
+    color: c.text,
+    marginBottom: 2,
+  },
+  moveRowStatus: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.xs,
+    color: c.textMuted,
+  },
+  moveRowStatusBusy: {
+    color: c.primary,
+  },
+  moveCancel: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 9999,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  moveCancelText: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.sm,
+    color: c.text,
+  },
   programList: {
     marginBottom: 12,
     gap: SPACING.sm,
@@ -844,7 +1375,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   programRowSelected: {
     borderColor: c.primary,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    backgroundColor: c.primaryTint,
   },
   programName: {
     fontSize: FONTS.sizes.sm,
@@ -901,9 +1432,71 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.headingMedium,
     color: c.primary,
   },
+  logRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  logDetail: {
+    paddingBottom: 12,
+    gap: SPACING.sm,
+  },
+  logDetailEmpty: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+  },
+  exerciseBlock: {
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: c.surfaceHigh,
+    borderWidth: 1,
+    borderColor: c.border,
+  },
+  exerciseName: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.bodyBold,
+    color: c.text,
+    marginBottom: 2,
+  },
+  setsLine: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textSecondary,
+  },
   divider: {
     height: 1,
     backgroundColor: c.border,
+  },
+  nutritionDayRow: {
+    gap: 0,
+    paddingBottom: SPACING.md,
+  },
+  nutritionTotalsRow: {
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  nutritionTotalsKcal: {
+    fontSize: FONTS.sizes.xxl,
+    fontFamily: FONTS.headingBold,
+    color: c.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  nutritionTotalsKcalUnit: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
+    color: c.textMuted,
+  },
+  nutritionTotalsMacros: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.bodyMedium,
+    color: c.textSecondary,
+    marginTop: SPACING.xs,
+    fontVariant: ['tabular-nums'],
+  },
+  nutritionEntriesList: {
+    gap: SPACING.xs,
   },
   photosLoading: {
     marginVertical: 12,
@@ -926,7 +1519,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   photoOverlay: {
     ...StyleSheet.absoluteFillObject,
     top: '50%',
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: c.scrim,
   },
   photoLabelWrap: {
     position: 'absolute',

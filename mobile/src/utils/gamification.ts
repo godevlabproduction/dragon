@@ -1,7 +1,7 @@
 /**
  * Gamification: levels + achievement catalog.
  * Stats come from the get_gamification RPC (supabase/phase2b_gamification.sql);
- * the XP formula lives there — this file only maps XP → levels and
+ * the XP formula lives there · this file only maps XP → levels and
  * stats → badges. Keep threshold copy in sync with the RPC comment.
  */
 
@@ -10,8 +10,6 @@ import {
   Flame,
   Zap,
   Trophy,
-  Weight,
-  Mountain,
   CalendarCheck,
   CalendarRange,
   Send,
@@ -126,20 +124,6 @@ export const ACHIEVEMENTS: Achievement[] = [
     description: '100 завршени тренинзи',
     icon: Trophy,
     progress: s => ({ current: s.workouts_count, target: 100 }),
-  },
-  {
-    id: 'kg_10k',
-    title: 'Десет тони',
-    description: '10.000 кг подигнати вкупно',
-    icon: Weight,
-    progress: s => ({ current: s.total_kg, target: 10000 }),
-  },
-  {
-    id: 'kg_100k',
-    title: 'Планина',
-    description: '100.000 кг подигнати вкупно',
-    icon: Mountain,
-    progress: s => ({ current: s.total_kg, target: 100000 }),
   },
   {
     id: 'streak_3',

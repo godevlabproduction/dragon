@@ -1,5 +1,5 @@
 /**
- * RecordsCard ('records') — the user's most recent personal records.
+ * RecordsCard ('records') · the user's most recent personal records.
  * Taps through to Progress. Empty state when there are no PRs yet.
  */
 
@@ -8,15 +8,20 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Trophy } from 'lucide-react-native';
 import { usePrs } from '../../../hooks/useExerciseHistory';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
+import { formatNumberMK } from '../../../utils/formatters';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const RecordsCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { prs } = usePrs();
+  const { prs, refetch } = usePrs();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // New PRs from a finished workout must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const top = [...prs]
     .sort((a, b) => new Date(b.achieved_at).getTime() - new Date(a.achieved_at).getTime())
@@ -43,7 +48,7 @@ export const RecordsCard: React.FC = () => {
                 {pr.exercise_name}
               </Text>
               <Text style={styles.value} numberOfLines={1}>
-                {pr.best_weight_kg.toLocaleString('mk-MK')} кг × {pr.best_reps.toLocaleString('mk-MK')}
+                {formatNumberMK(pr.best_weight_kg)} кг × {formatNumberMK(pr.best_reps)}
               </Text>
             </View>
           ))}

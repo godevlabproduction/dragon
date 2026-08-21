@@ -1,5 +1,5 @@
 /**
- * StreakCard ('streak') — current weekly training streak plus the user's
+ * StreakCard ('streak') · current weekly training streak plus the user's
  * level (from XP) with a small progress bar toward the next level.
  * Taps through to Achievements.
  */
@@ -9,16 +9,21 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Flame } from 'lucide-react-native';
 import { useGamification } from '../../../hooks/useGamification';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { levelForXp } from '../../../utils/gamification';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
+import { formatNumberMK } from '../../../utils/formatters';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const StreakCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { stats } = useGamification();
+  const { stats, refetch } = useGamification();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // XP/streak changes after a workout must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const streak = stats?.current_streak_weeks ?? 0;
   const level = levelForXp(stats?.xp ?? 0);
@@ -34,7 +39,7 @@ export const StreakCard: React.FC = () => {
           <View style={styles.streakValueRow}>
             <Flame size={22} color={colors.primary} />
             <Text style={styles.streakValue} numberOfLines={1} adjustsFontSizeToFit>
-              {streak.toLocaleString('mk-MK')}
+              {formatNumberMK(streak)}
             </Text>
           </View>
           <Text style={styles.caption}>{streak === 1 ? 'недела по ред' : 'недели по ред'}</Text>
@@ -53,8 +58,8 @@ export const StreakCard: React.FC = () => {
       </View>
       <Text style={styles.xpCaption}>
         {level.ceiling != null
-          ? `${level.xp.toLocaleString('mk-MK')} / ${level.ceiling.toLocaleString('mk-MK')} XP`
-          : `${level.xp.toLocaleString('mk-MK')} XP`}
+          ? `${formatNumberMK(level.xp)} / ${formatNumberMK(level.ceiling)} XP`
+          : `${formatNumberMK(level.xp)} XP`}
       </Text>
     </TouchableOpacity>
   );
@@ -82,7 +87,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     gap: SPACING.sm,
   },
   streakValue: {
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     fontFamily: FONTS.headingBold,
     color: c.text,
     letterSpacing: -0.5,

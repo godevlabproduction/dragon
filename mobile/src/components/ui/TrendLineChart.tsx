@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Dimensions } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import { FONTS } from '../../utils/constants';
+import { formatDateShortMK, formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -31,12 +32,12 @@ interface Props {
   emptyText?: string;
 }
 
-export const TrendLineChart: React.FC<Props> = ({
+const TrendLineChartComponent: React.FC<Props> = ({
   points,
   unit,
   height = 140,
   width = Dimensions.get('window').width - 72,
-  emptyText = 'Потребни се барем две мерења за графикон.',
+  emptyText = 'Внесете мерење за графикон.',
 }) => {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -49,6 +50,14 @@ export const TrendLineChart: React.FC<Props> = ({
     const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
     return points.filter((p) => new Date(p.date).getTime() >= cutoff);
   }, [points, range]);
+
+  const chartData = useMemo(
+    () => ({
+      labels: visible.map(() => ''),
+      datasets: [{ data: visible.map((p) => p.value), color: () => colors.primary, strokeWidth: 2.5 }],
+    }),
+    [visible, colors.primary]
+  );
 
   return (
     <View>
@@ -66,15 +75,15 @@ export const TrendLineChart: React.FC<Props> = ({
           );
         })}
       </View>
-      {visible.length >= 2 ? (
+      {visible.length >= 1 ? (
         <>
           <LineChart
-            data={{ labels: visible.map(() => ''), datasets: [{ data: visible.map((p) => p.value), color: () => colors.primary, strokeWidth: 2.5 }] }}
+            data={chartData}
             width={width}
             height={height}
             chartConfig={chartConfig}
             bezier
-            withDots={false}
+            withDots
             withShadow={false}
             withInnerLines
             withVerticalLabels={false}
@@ -85,28 +94,30 @@ export const TrendLineChart: React.FC<Props> = ({
           {selected && visible[selected.index] ? (
             <View style={styles.inspectPill}>
               <Text style={styles.inspectText}>
-                {new Date(visible[selected.index].date).toLocaleDateString('mk-MK')} — {selected.value.toLocaleString('mk-MK')} {unit}
+                {formatDateShortMK(visible[selected.index].date)} · {formatNumberMK(selected.value)} {unit}
               </Text>
             </View>
           ) : null}
         </>
       ) : (
         <Text style={styles.empty}>
-          {points.length >= 2 ? 'Нема доволно мерења во овој период.' : emptyText}
+          {points.length >= 1 ? 'Нема мерења во овој период.' : emptyText}
         </Text>
       )}
     </View>
   );
 };
 
+export const TrendLineChart = React.memo(TrendLineChartComponent);
+
 const makeStyles = (c: AppColors) => StyleSheet.create({
   pillRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   pill: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
-  pillActive: { backgroundColor: 'rgba(56,189,248,0.16)', borderColor: 'rgba(56,189,248,0.4)' },
+  pillActive: { backgroundColor: c.primaryTint, borderColor: c.primaryTintBorder },
   pillText: { fontFamily: FONTS.medium, fontSize: 12, color: c.textSecondary },
   pillTextActive: { color: c.primaryLight },
   chart: { marginLeft: -12 },
-  inspectPill: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: 'rgba(56,189,248,0.16)' },
+  inspectPill: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: c.primaryTint },
   inspectText: { fontFamily: FONTS.medium, fontSize: 12, color: c.primaryLight },
   empty: { fontFamily: FONTS.regular, fontSize: 13, color: c.textSecondary, paddingVertical: 16 },
 });

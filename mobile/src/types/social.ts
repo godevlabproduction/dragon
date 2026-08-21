@@ -31,6 +31,8 @@ export interface DmConversation {
   user_two: string;
   last_message_at: string | null;
   created_at: string;
+  /** User ids that muted this thread · checked by the push trigger to suppress OS notifications. */
+  muted_by: string[];
   /** attached client-side */
   other?: PublicProfile;
   unread_count?: number;
@@ -42,8 +44,14 @@ export interface DmMessage {
   conversation_id: string;
   sender_id: string;
   content: string;
+  media_url?: string | null;
+  media_type?: 'image' | 'audio' | 'video' | null;
+  media_meta?: Record<string, unknown> | null;
   card?: import('./cards').ShareCard | null;
   read_at: string | null;
+  reactions: import('./database').MessageReactions;
+  reply_to_id: string | null;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -66,6 +74,8 @@ export interface Post {
   content: string;
   image_url: string | null;
   card?: import('./cards').ShareCard | null;
+  /** Client posts start 'pending' until the trainer approves them. */
+  status?: 'pending' | 'approved';
   created_at: string;
   /** attached client-side */
   author?: PublicProfile;

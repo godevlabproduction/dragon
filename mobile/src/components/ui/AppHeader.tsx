@@ -1,13 +1,12 @@
 /**
- * AppHeader — the one header used on every tab screen (client + trainer):
+ * AppHeader · the one header used on every tab screen (client + trainer):
  * avatar + greeting on the left, streak chip + chat on the right.
  * Rendered by ScreenContainer (withHeader) so it never scrolls away.
  */
 
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Image } from 'expo-image';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { MessageCircle, Flame } from 'lucide-react-native';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useGamification } from '../../hooks/useGamification';
@@ -15,6 +14,8 @@ import { useUnreadMessagesTotal } from '../../hooks/useDm';
 import { FONTS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import Avatar from '../common/Avatar';
 
 export const AppHeader: React.FC = () => {
   const { colors } = useTheme();
@@ -24,11 +25,10 @@ export const AppHeader: React.FC = () => {
   const { stats } = useGamification();
   const { total: unreadMessages, refetch: refetchUnread } = useUnreadMessagesTotal();
 
-  useFocusEffect(
-    React.useCallback(() => {
-      refetchUnread();
-    }, [refetchUnread])
-  );
+  // Cheap count query · refetch on every focus (not the usual staleness
+  // guard) so the badge clears right after the user reads a thread and
+  // navigates back, instead of waiting out a stale window.
+  useFocusRefetch(refetchUnread, 0);
 
   const name = profile?.full_name?.split(' ')[0] || profile?.username || 'Атлет';
   const isTrainer = Boolean(profile?.is_trainer);
@@ -50,13 +50,7 @@ export const AppHeader: React.FC = () => {
         activeOpacity={0.8}
         onPress={() => navigation.navigate('Profile')}
       >
-        {profile?.avatar_url ? (
-          <Image source={{ uri: profile.avatar_url }} style={styles.avatar} />
-        ) : (
-          <View style={styles.avatarFallback}>
-            <Text style={styles.avatarInitial}>{name[0]?.toUpperCase()}</Text>
-          </View>
-        )}
+        <Avatar imageUrl={profile?.avatar_url} name={name} size={38} />
         <View style={styles.greeting}>
           <Text style={styles.greetingLabel}>Добредојде назад,</Text>
           <Text style={styles.greetingName} numberOfLines={1}>
@@ -157,9 +151,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(56,189,248,0.14)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.38)',
+    borderColor: c.primaryTintBorder,
     borderRadius: 9999,
     paddingHorizontal: 9,
     paddingVertical: 4,

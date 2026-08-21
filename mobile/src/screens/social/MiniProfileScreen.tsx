@@ -1,5 +1,5 @@
 /**
- * MiniProfileScreen — public profile card for any user:
+ * MiniProfileScreen · public profile card for any user:
  * avatar, name, member-since, stats (if shared), friendship actions.
  */
 
@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import { Skeleton, useToast } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { useGamification } from '../../hooks/useGamification';
 import { levelForXp } from '../../utils/gamification';
@@ -30,7 +31,7 @@ import { useFriends } from '../../hooks/useFriends';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { MiniProfile } from '../../types/social';
 import { RootStackParamList } from '../../navigation/types';
-import { FONTS } from '../../utils/constants';
+import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -49,6 +50,7 @@ const MiniProfileContent: React.FC = () => {
   const [acting, setActing] = useState(false);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
 
   const fetchProfile = useCallback(async () => {
     try {
@@ -73,7 +75,10 @@ const MiniProfileContent: React.FC = () => {
 
   const handleAddFriend = async () => {
     setActing(true);
-    await sendRequest(userId);
+    const result = await sendRequest(userId);
+    if (!result.success) {
+      toast.error(result.error || 'Барањето не е испратено.');
+    }
     await fetchProfile();
     setActing(false);
   };
@@ -82,14 +87,19 @@ const MiniProfileContent: React.FC = () => {
     if (!data) return;
     setActing(true);
     // find the pending friendship id
-    const { data: fr } = await supabase
+    const { data: fr, error: frError } = await supabase
       .from('friendships')
       .select('id')
       .eq('requester_id', userId)
       .eq('addressee_id', user?.id)
       .eq('status', 'pending')
       .maybeSingle();
-    if (fr) await acceptRequest(fr.id);
+    if (frError) {
+      toast.error('Прифаќањето не успеа. Обидете се повторно.');
+    } else if (fr) {
+      const result = await acceptRequest(fr.id);
+      if (!result.success) toast.error(result.error || 'Прифаќањето не успеа.');
+    }
     await fetchProfile();
     setActing(false);
   };
@@ -135,8 +145,31 @@ const MiniProfileContent: React.FC = () => {
     );
   };
 
+  // Initial load holds the profile layout with skeletons instead of a spinner.
+  if (loading && !error) {
+    return (
+      <ScreenContainer hasDock={false}>
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8}>
+            <ArrowLeft size={22} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.profileHeader}>
+          <Skeleton circle width={92} />
+          <Skeleton width={170} height={22} style={{ marginTop: SPACING.md }} />
+          <Skeleton width={110} height={12} style={{ marginTop: SPACING.sm }} />
+          <Skeleton width={150} height={40} radius={999} style={{ marginTop: SPACING.lg }} />
+        </View>
+        <View style={styles.statsRow}>
+          <Skeleton height={104} radius={20} style={{ flex: 1 }} />
+          <Skeleton height={104} radius={20} style={{ flex: 1 }} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
   return (
-    <ScreenContainer loading={loading} error={error} onRetry={fetchProfile} hasDock={false}>
+    <ScreenContainer error={error} onRetry={fetchProfile} hasDock={false}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8}>
           <ArrowLeft size={22} color={colors.text} />
@@ -154,7 +187,7 @@ const MiniProfileContent: React.FC = () => {
               borderColor={colors.primary}
             />
             <View style={styles.nameRow}>
-              <Text style={styles.name}>{name}</Text>
+              <Text style={styles.name} numberOfLines={1}>{name}</Text>
               {data.is_trainer && <BadgeCheck size={18} color={colors.primary} style={{ marginLeft: 6 }} />}
             </View>
             <Text style={styles.username}>@{data.username}</Text>
@@ -219,7 +252,7 @@ const MiniProfileContent: React.FC = () => {
                 <Trophy size={17} color={colors.primaryLight} />
               </View>
               <Text style={styles.levelRowText}>
-                Ниво {levelForXp(gamification.xp).level} — {levelForXp(gamification.xp).title}
+                Ниво {levelForXp(gamification.xp).level} · {levelForXp(gamification.xp).title}
               </Text>
               {gamification.current_streak_weeks > 0 && (
                 <View style={styles.levelStreak}>
@@ -262,6 +295,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     marginTop: 14,
   },
   name: {
+    flexShrink: 1,
     fontFamily: FONTS.headingBold,
     fontSize: FONTS.sizes.xxl,
     color: c.text,
@@ -275,7 +309,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   memberSince: {
     fontFamily: FONTS.body,
     fontSize: FONTS.sizes.xs,
-    color: c.textMuted,
+    color: c.textSecondary,
     marginTop: 2,
   },
   actionsRow: {
@@ -306,9 +340,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 11,
     borderRadius: 999,
-    backgroundColor: 'rgba(56,189,248,0.12)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
   },
   friendChipText: {
     fontFamily: FONTS.bodyMedium,
@@ -362,9 +396,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(56,189,248,0.10)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
     borderRadius: 18,
     padding: 13,
     marginTop: 12,
@@ -373,7 +407,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(56,189,248,0.16)',
+    backgroundColor: c.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },

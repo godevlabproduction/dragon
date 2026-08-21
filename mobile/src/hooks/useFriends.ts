@@ -1,5 +1,5 @@
 /**
- * useFriends — friend list, requests, user search.
+ * useFriends · friend list, requests, user search.
  */
 
 import { useState, useEffect, useCallback } from 'react';

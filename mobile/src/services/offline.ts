@@ -17,7 +17,7 @@ const CACHE_KEYS = {
   MESSAGES: '@messages',
 };
 
-export type PendingActionType = 'workout_log' | 'weight_entry' | 'message';
+export type PendingActionType = 'workout_log' | 'weight_entry' | 'message' | 'meal_log';
 
 export interface PendingAction {
   id: string;
@@ -148,6 +148,17 @@ const syncAction = async (action: PendingAction): Promise<boolean> => {
         break;
       }
 
+      case 'meal_log': {
+        // Same table/payload shape as useNutrition's diary insert
+        // (nutrition_entries: user_id, eaten_at, name, calories, macros).
+        const { error } = await supabase
+          .from('nutrition_entries')
+          .insert(action.payload);
+
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('⚠️ Unknown action type:', action.type);
         return false;
@@ -165,18 +176,31 @@ const syncAction = async (action: PendingAction): Promise<boolean> => {
  * Setup network listener to auto-sync when online
  */
 export const setupNetworkListener = (onSync?: () => void): (() => void) => {
+  // NetInfo emits on many reachability/type changes, not just connect edges.
+  // Only trigger on a real disconnected→connected transition, debounced, and
+  // let the CALLER own the sync (previously this synced here AND in the
+  // callback · a double sync per event).
+  let wasConnected: boolean | null = null;
+  let debounce: ReturnType<typeof setTimeout> | null = null;
+
   const unsubscribe = NetInfo.addEventListener(state => {
-    if (state.isConnected) {
-      console.log('🌐 Network connected, syncing...');
-      syncOfflineQueue().then(() => {
-        if (onSync) onSync();
-      });
-    } else {
-      console.log('📴 Network disconnected');
-    }
+    const connected = Boolean(state.isConnected);
+    const cameOnline = connected && wasConnected === false;
+    if (!connected && wasConnected !== false) console.log('📴 Network disconnected');
+    wasConnected = connected;
+    if (!cameOnline) return;
+
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      console.log('🌐 Network reconnected, syncing…');
+      if (onSync) onSync();
+    }, 1500);
   });
 
-  return unsubscribe;
+  return () => {
+    if (debounce) clearTimeout(debounce);
+    unsubscribe();
+  };
 };
 
 /**

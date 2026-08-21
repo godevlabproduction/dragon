@@ -1,5 +1,5 @@
 /**
- * Home dashboard card registry — maps each HomeCardKey to its label, icon and
+ * Home dashboard card registry · maps each HomeCardKey to its label, icon and
  * self-contained card component. The Home screen and the layout-edit screen
  * both read from here so cards stay in one place.
  */
@@ -17,9 +17,11 @@ import {
   Ruler,
   TrendingUp,
   PieChart,
+  Target,
 } from 'lucide-react-native';
 import { HomeCardKey } from './homeLayout';
 import { WorkoutCard } from './cards/WorkoutCard';
+import { WeeklyGoalCard } from './cards/WeeklyGoalCard';
 import { CaloriesCard } from './cards/CaloriesCard';
 import { HydrationCard } from './cards/HydrationCard';
 import { MacrosCard } from './cards/MacrosCard';
@@ -39,6 +41,7 @@ export interface HomeCardMeta {
 
 export const HOME_CARDS: Record<HomeCardKey, HomeCardMeta> = {
   workout: { key: 'workout', label: 'Денешен тренинг', icon: Dumbbell, Component: WorkoutCard },
+  weeklygoal: { key: 'weeklygoal', label: 'Неделна цел', icon: Target, Component: WeeklyGoalCard },
   calories: { key: 'calories', label: 'Калории денес', icon: Flame, Component: CaloriesCard },
   hydration: { key: 'hydration', label: 'Хидратација', icon: Droplet, Component: HydrationCard },
   macros: { key: 'macros', label: 'Макроси', icon: PieChart, Component: MacrosCard },

@@ -26,3 +26,4 @@ android/
 # Logs / OS
 *.log
 .DS_Store
+google-services.json

@@ -221,6 +221,13 @@
   font-size: var(--fs-sm);
   color: var(--color-text);
 }
+.pb-day__headActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: 6px;
+}
 .pb-day__count {
   min-width: 20px;
   height: 20px;
@@ -320,6 +327,23 @@
   border-color: var(--color-primary);
 }
 
+.pb-day__days {
+  display: block;
+  width: calc(100% - var(--space-sm) * 2);
+  margin: 0 var(--space-sm) 4px;
+  padding: 4px 5px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-subtle);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+.pb-day__days:hover {
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+}
+
 /* drag overlay */
 .pb-drag-overlay {
   padding: 7px 12px;
@@ -365,6 +389,41 @@
 .pb-picker__meta {
   font-size: var(--fs-xs);
   color: var(--color-text-subtle);
+}
+
+/* ---- workout days modal ---- */
+.pb-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pb-days-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-sm);
+  text-align: left;
+}
+.pb-days-row:hover {
+  background: var(--color-surface-alt);
+}
+.pb-days-row--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.pb-days-row__tag {
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+}
+.pb-days-row__tag--active {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 
 /* ---- modal form bits ---- */

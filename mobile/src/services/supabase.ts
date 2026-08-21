@@ -11,8 +11,8 @@ import { AppState } from 'react-native';
 import 'react-native-url-polyfill/auto';
 
 // Environment variables - hardcoded for Expo
-const SUPABASE_URL = 'https://orvynqqtcanhefrimium.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9ydnlucXF0Y2FuaGVmcmltaXVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1MTA2MTMsImV4cCI6MjA5OTA4NjYxM30._th40c3n3YIXd9vi4U0fiwzBdDDb6UcO-hKjdD9jT-g';
+export const SUPABASE_URL = 'https://orvynqqtcanhefrimium.supabase.co';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9ydnlucXF0Y2FuaGVmcmltaXVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM1MTA2MTMsImV4cCI6MjA5OTA4NjYxM30._th40c3n3YIXd9vi4U0fiwzBdDDb6UcO-hKjdD9jT-g';
 
 if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.error('❌ Missing Supabase configuration');
@@ -20,7 +20,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 }
 
 // Debug: log every Supabase request (method, endpoint, status, duration).
-// __DEV__ only — stripped from production builds automatically.
+// __DEV__ only · stripped from production builds automatically.
 const loggingFetch: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : (input as Request).url;
   const method = init?.method || 'GET';

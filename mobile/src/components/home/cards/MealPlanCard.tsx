@@ -1,5 +1,5 @@
 /**
- * MealPlanCard ('mealplan') — today's assigned meals with a check-off toggle
+ * MealPlanCard ('mealplan') · today's assigned meals with a check-off toggle
  * and a checked/total count. Empty state when no plan is assigned.
  * Taps through to the Nutrition diary.
  */
@@ -9,16 +9,22 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Utensils, Check } from 'lucide-react-native';
 import { useMealPlan } from '../../../hooks/useMealPlan';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { MealPlanItem } from '../../../types/database';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
+import { formatNumberMK } from '../../../utils/formatters';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const MealPlanCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { plan, todayItems, checkedItemIds, pendingIds, checkOff, unCheck, loading } = useMealPlan();
+  const { plan, todayItems, checkedItemIds, pendingIds, checkOff, unCheck, loading, refetch } =
+    useMealPlan();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // Meals checked off on the Nutrition tab must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const goToNutrition = () => navigation.navigate('Nutrition');
 
@@ -35,7 +41,10 @@ export const MealPlanCard: React.FC = () => {
   }
 
   const checkedCount = todayItems.filter(i => checkedItemIds.has(i.id)).length;
-  const preview = todayItems.slice(0, 2);
+  // Show the WHOLE day plan (the old slice(0, 2) hid meals). Only past 5
+  // rows do we collapse into a "+N уште" link to the Nutrition tab.
+  const preview = todayItems.length > 5 ? todayItems.slice(0, 5) : todayItems;
+  const hiddenCount = todayItems.length - preview.length;
 
   const toggle = (item: MealPlanItem) => {
     if (checkedItemIds.has(item.id)) {
@@ -51,7 +60,7 @@ export const MealPlanCard: React.FC = () => {
         <Utensils size={20} color={colors.primary} />
         <Text style={styles.title}>Оброци денес</Text>
         <Text style={styles.count}>
-          {checkedCount.toLocaleString('mk-MK')}/{todayItems.length.toLocaleString('mk-MK')}
+          {formatNumberMK(checkedCount)}/{formatNumberMK(todayItems.length)}
         </Text>
       </View>
 
@@ -82,6 +91,17 @@ export const MealPlanCard: React.FC = () => {
               </TouchableOpacity>
             );
           })}
+          {hiddenCount > 0 ? (
+            <TouchableOpacity
+              style={styles.moreRow}
+              activeOpacity={0.7}
+              onPress={goToNutrition}
+              accessibilityRole="button"
+              accessibilityLabel={`Уште ${hiddenCount} оброци во Исхрана`}
+            >
+              <Text style={styles.moreText}>+{formatNumberMK(hiddenCount)} уште</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       )}
     </TouchableOpacity>
@@ -149,5 +169,14 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   itemNameChecked: {
     color: c.textMuted,
     textDecorationLine: 'line-through',
+  },
+  moreRow: {
+    paddingVertical: 2,
+    paddingLeft: 22 + SPACING.sm,
+  },
+  moreText: {
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.bodyBold,
+    color: c.primary,
   },
 });

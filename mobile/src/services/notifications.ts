@@ -72,7 +72,7 @@ export const registerForPushNotifications = async (): Promise<string | null> => 
 
     return token;
   } catch (error) {
-    // Expected in Expo Go — remote push needs a dev build
+    // Expected in Expo Go · remote push needs a dev build
     console.log('ℹ️ Push registration skipped:', (error as any)?.message || error);
     return null;
   }
@@ -90,10 +90,13 @@ const savePushToken = async (token: string): Promise<void> => {
       return;
     }
 
-    const { error } = await supabase.from('push_tokens').upsert({
-      user_id: userId,
-      expo_push_token: token,
-      device_type: Platform.OS as 'ios' | 'android',
+    // Routed through a SECURITY DEFINER RPC (not a direct upsert): a device
+    // token is unique per-device, not per-user, so reassigning it across
+    // accounts needs to touch a row RLS wouldn't otherwise let this user
+    // update. The RPC scopes that reassignment to exactly this one token.
+    const { error } = await supabase.rpc('reassign_push_token', {
+      p_token: token,
+      p_device_type: Platform.OS,
     });
 
     if (error) throw error;
@@ -242,4 +245,69 @@ export const setBadgeCount = async (count: number): Promise<void> => {
  */
 export const clearBadge = async (): Promise<void> => {
   await Notifications.setBadgeCountAsync(0);
+};
+
+
+// ---------------------------------------------------------------------------
+// Local daily reminders (work fully offline in standalone builds).
+// Rescheduled on every login so times stay correct after reinstall.
+// ---------------------------------------------------------------------------
+
+const REMINDER_IDS = ['daily-workout-reminder', 'daily-nutrition-reminder'];
+
+export const scheduleDailyReminders = async (): Promise<void> => {
+  try {
+    for (const id of REMINDER_IDS) {
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: 'daily-workout-reminder',
+      content: {
+        title: 'Време е за тренинг',
+        body: 'Провери го денешниот тренинг и започни.',
+        data: { type: 'reminder_workout' },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 18, minute: 0 },
+    });
+    await Notifications.scheduleNotificationAsync({
+      identifier: 'daily-nutrition-reminder',
+      content: {
+        title: 'Запиши ја исхраната',
+        body: 'Внеси што јадеше денес во дневникот.',
+        data: { type: 'reminder_nutrition' },
+      },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 20, minute: 30 },
+    });
+    console.log('⏰ Daily reminders scheduled');
+  } catch (e) {
+    console.log('⏰ Reminder scheduling unavailable:', (e as any)?.message);
+  }
+};
+
+/** Route a tapped notification to the right screen. */
+export const routeFromNotification = (
+  data: Record<string, any> | undefined,
+  navigate: (name: string, params?: any) => void,
+): void => {
+  switch (data?.type) {
+    case 'chat':
+      navigate('Chat', { conversationId: data.conversation_id });
+      break;
+    case 'dm':
+      navigate('Messages');
+      break;
+    case 'social':
+      navigate('Notifications');
+      break;
+    case 'program_assigned':
+    case 'reminder_workout':
+      navigate('Main');
+      break;
+    case 'meal_plan_assigned':
+    case 'reminder_nutrition':
+      navigate('Nutrition');
+      break;
+    default:
+      break;
+  }
 };

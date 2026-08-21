@@ -1,14 +1,16 @@
 /**
- * FeedScreen — the Заедница tab (client).
+ * FeedScreen · the Заедница tab (client).
  * Coach posts + posts from the user's groups, groups shortcut row,
  * notifications bell with live badge, friends entry.
  */
 
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, RefreshControl } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import { useNavigation } from '@react-navigation/native';
 import { Bell, UserPlus, Users, Sparkles } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { ScreenContainer, ScreenErrorBoundary, SkeletonCards } from '../../components/ui';
+import EmptyState from '../../components/common/EmptyState';
 import { PostCard } from '../../components/social/PostCard';
 import { useFeed, useGroups } from '../../hooks/useFeed';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -16,6 +18,7 @@ import { useAuthContext } from '../../contexts/AuthContext';
 import { FONTS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 const FeedContent: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -27,11 +30,7 @@ const FeedContent: React.FC = () => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
-  useFocusEffect(
-    useCallback(() => {
-      refetch();
-    }, [refetch])
-  );
+  useFocusRefetch(refetch);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -41,10 +40,34 @@ const FeedContent: React.FC = () => {
 
   const isTrainer = Boolean(profile?.is_trainer);
 
+  // Stable handlers so React.memo(PostCard) actually skips re-renders (P18).
+  const openComments = React.useCallback(
+    (post: any) => navigation.navigate('Comments', { postId: post.id }),
+    [navigation]
+  );
+  const openProfile = React.useCallback(
+    (post: any) => navigation.navigate('MiniProfile', { userId: post.author_id }),
+    [navigation]
+  );
+  const onDeletePost = React.useCallback((post: any) => deletePost(post.id), [deletePost]);
+  const renderPost = React.useCallback(
+    ({ item }: { item: any }) => (
+      <PostCard
+        post={item}
+        canDelete={item.author_id === user?.id || isTrainer}
+        onToggleLike={toggleLike}
+        onOpenComments={openComments}
+        onOpenProfile={openProfile}
+        onDelete={onDeletePost}
+      />
+    ),
+    [user?.id, isTrainer, toggleLike, openComments, openProfile, onDeletePost]
+  );
+
   return (
-    <ScreenContainer loading={loading && !posts.length} error={error} onRetry={refetch} scrollable={false} withHeader>
+    <ScreenContainer error={error} onRetry={refetch} scrollable={false} withHeader>
       {({ headerInset, onScroll, scrollEventThrottle }) => (
-        <FlatList
+        <FlashList
           data={posts}
           keyExtractor={item => item.id}
           showsVerticalScrollIndicator={false}
@@ -103,24 +126,17 @@ const FeedContent: React.FC = () => {
             </>
           }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Sparkles size={30} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>Сè уште нема објави</Text>
-              <Text style={styles.emptySubtitle}>
-                Објавите од тренерот и вашите групи ќе се појават тука.
-              </Text>
-            </View>
+            loading ? (
+              <SkeletonCards count={3} />
+            ) : (
+              <EmptyState
+                iconElement={<Sparkles size={30} color={colors.textMuted} />}
+                title="Сè уште нема објави"
+                description="Објавите од тренерот и вашите групи ќе се појават тука."
+              />
+            )
           }
-          renderItem={({ item }) => (
-            <PostCard
-              post={item}
-              canDelete={item.author_id === user?.id || isTrainer}
-              onToggleLike={() => toggleLike(item)}
-              onOpenComments={() => navigation.navigate('Comments', { postId: item.id })}
-              onOpenProfile={() => navigation.navigate('MiniProfile', { userId: item.author_id })}
-              onDelete={() => deletePost(item.id)}
-            />
-          )}
+          renderItem={renderPost}
         />
       )}
     </ScreenContainer>
@@ -145,7 +161,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   header: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     letterSpacing: -0.5,
     color: c.text,
   },
@@ -170,7 +186,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   badgeText: {
     fontFamily: FONTS.bodyBold,
-    fontSize: 10,
+    fontSize: 11,
     color: c.onPrimary,
   },
   listContent: {
@@ -190,33 +206,14 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: 'rgba(56,189,248,0.12)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
     maxWidth: '100%',
   },
   groupChipText: {
     fontFamily: FONTS.bodyMedium,
     fontSize: FONTS.sizes.sm,
     color: c.primaryLight,
-  },
-  empty: {
-    alignItems: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 30,
-  },
-  emptyTitle: {
-    fontFamily: FONTS.heading,
-    fontSize: FONTS.sizes.lg,
-    color: c.text,
-    marginTop: 14,
-  },
-  emptySubtitle: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.sm,
-    color: c.textMuted,
-    textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 20,
   },
 });

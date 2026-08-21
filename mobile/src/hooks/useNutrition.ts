@@ -3,11 +3,22 @@
  * Track manual meal log entries (nutrition_entries)
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabase';
 import { NutritionEntry } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { isOnline, queueOfflineAction } from '../services/offline';
+
+export interface NutritionMutationResult {
+  success: boolean;
+  error?: string;
+  /** true when the entry was queued for later sync (no network). */
+  offline?: boolean;
+}
+
+/** Locally-generated ids for optimistic entries queued while offline. */
+export const isOfflineEntryId = (id: string) => id.startsWith('offline_');
 
 export const useNutrition = (date?: string) => {
   const { user } = useAuthContext();
@@ -19,13 +30,24 @@ export const useNutrition = (date?: string) => {
 
   const targetDate = date ?? localDateString();
 
-  useEffect(() => {
-    if (user) {
-      fetchNutritionEntries();
-    }
-  }, [user, date]);
+  // Single place that keeps entries + calorie/macro totals in sync.
+  const applyEntries = (list: NutritionEntry[]) => {
+    setEntries(list);
+    setTotalCalories(list.reduce((sum, entry) => sum + entry.calories, 0));
+    setMacroTotals(
+      list.reduce(
+        (acc, e) => ({
+          protein: acc.protein + (e.protein_g ?? 0),
+          carbs: acc.carbs + (e.carbs_g ?? 0),
+          fat: acc.fat + (e.fat_g ?? 0),
+        }),
+        { protein: 0, carbs: 0, fat: 0 }
+      )
+    );
+  };
 
-  const fetchNutritionEntries = async () => {
+  // Memoized so focus-refetch consumers (home cards) get a stable callback.
+  const fetchNutritionEntries = useCallback(async () => {
     if (!user) return;
 
     try {
@@ -41,25 +63,21 @@ export const useNutrition = (date?: string) => {
 
       if (fetchError) throw fetchError;
 
-      setEntries(data || []);
-      setTotalCalories((data || []).reduce((sum, entry) => sum + entry.calories, 0));
-      setMacroTotals(
-        (data || []).reduce(
-          (acc, e) => ({
-            protein: acc.protein + (e.protein_g ?? 0),
-            carbs: acc.carbs + (e.carbs_g ?? 0),
-            fat: acc.fat + (e.fat_g ?? 0),
-          }),
-          { protein: 0, carbs: 0, fat: 0 }
-        )
-      );
+      applyEntries(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching nutrition entries:', err);
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, targetDate]);
+
+  useEffect(() => {
+    if (user) {
+      fetchNutritionEntries();
+    }
+  }, [user, fetchNutritionEntries]);
 
   const addEntry = async (input: {
     name: string;
@@ -67,19 +85,21 @@ export const useNutrition = (date?: string) => {
     protein_g?: number;
     carbs_g?: number;
     fat_g?: number;
-  }) => {
+  }): Promise<NutritionMutationResult> => {
     if (!user) return { success: false, error: 'Not authenticated' };
 
+    const payload = {
+      user_id: user.id,
+      eaten_at: targetDate,
+      name: input.name,
+      calories: input.calories,
+      protein_g: input.protein_g ?? null,
+      carbs_g: input.carbs_g ?? null,
+      fat_g: input.fat_g ?? null,
+    };
+
     try {
-      const { error: insertError } = await supabase.from('nutrition_entries').insert({
-        user_id: user.id,
-        eaten_at: targetDate,
-        name: input.name,
-        calories: input.calories,
-        protein_g: input.protein_g,
-        carbs_g: input.carbs_g,
-        fat_g: input.fat_g,
-      });
+      const { error: insertError } = await supabase.from('nutrition_entries').insert(payload);
 
       if (insertError) throw insertError;
 
@@ -87,11 +107,62 @@ export const useNutrition = (date?: string) => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error adding nutrition entry:', err);
+
+      // No network: queue the insert for later sync and show the entry
+      // optimistically so the diary/totals reflect it right away.
+      const online = await isOnline().catch(() => true);
+      if (!online) {
+        await queueOfflineAction('meal_log', payload);
+        const optimistic: NutritionEntry = {
+          id: `offline_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+          created_at: new Date().toISOString(),
+          meal_plan_item_id: null,
+          ...payload,
+        };
+        applyEntries([...entries, optimistic]);
+        return { success: true, offline: true };
+      }
+
       return { success: false, error: err.message };
     }
   };
 
-  const deleteEntry = async (id: string) => {
+  const updateEntry = async (
+    id: string,
+    input: {
+      name: string;
+      calories: number;
+      protein_g: number | null;
+      carbs_g: number | null;
+      fat_g: number | null;
+    }
+  ): Promise<NutritionMutationResult> => {
+    if (!user) return { success: false, error: 'Not authenticated' };
+
+    try {
+      const { error: updateError } = await supabase
+        .from('nutrition_entries')
+        .update({
+          name: input.name,
+          calories: input.calories,
+          protein_g: input.protein_g,
+          carbs_g: input.carbs_g,
+          fat_g: input.fat_g,
+        })
+        .eq('id', id)
+        .eq('user_id', user.id);
+
+      if (updateError) throw updateError;
+
+      await fetchNutritionEntries();
+      return { success: true };
+    } catch (err: any) {
+      console.error('❌ Error updating nutrition entry:', err);
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deleteEntry = async (id: string): Promise<NutritionMutationResult> => {
     if (!user) return { success: false, error: 'Not authenticated' };
 
     try {
@@ -154,6 +225,7 @@ export const useNutrition = (date?: string) => {
     loading,
     error,
     addEntry,
+    updateEntry,
     deleteEntry,
     getRecentMeals,
     refetch: fetchNutritionEntries,

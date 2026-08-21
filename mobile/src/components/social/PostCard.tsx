@@ -1,8 +1,8 @@
 /**
- * PostCard — one feed post: author row, text, image, like/comment actions.
+ * PostCard · one feed post: author row, text, image, like/comment actions.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { Heart, MessageCircle, Trash2, BadgeCheck } from 'lucide-react-native';
@@ -10,17 +10,26 @@ import Avatar from '../common/Avatar';
 import { Post } from '../../types/social';
 import { hapticImpact } from '../../utils/haptics';
 import { FONTS } from '../../utils/constants';
+import { formatDateShortMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import { ShareCardView } from './ShareCardView';
+import { ImageViewerModal } from '../chat/ImageViewerModal';
+
+// Clamp the display frame to the same min/max ratio the composer itself
+// offers (Портрет 4/5 .. Пејзаж 16/9), so on-ratio posts render with zero
+// letterboxing and only true outliers (e.g. uncropped "Цела слика" originals
+// far outside that range) get gently cover-cropped, same as Instagram.
+const MIN_IMAGE_RATIO = 4 / 5;
+const MAX_IMAGE_RATIO = 16 / 9;
 
 interface PostCardProps {
   post: Post;
   canDelete: boolean;
-  onToggleLike: () => void;
-  onOpenComments: () => void;
-  onOpenProfile: () => void;
-  onDelete: () => void;
+  onToggleLike: (post: Post) => void;
+  onOpenComments: (post: Post) => void;
+  onOpenProfile: (post: Post) => void;
+  onDelete: (post: Post) => void;
 }
 
 export const timeAgoMk = (iso: string): string => {
@@ -32,13 +41,15 @@ export const timeAgoMk = (iso: string): string => {
   if (hours < 24) return `пред ${hours} ч`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `пред ${days} ${days === 1 ? 'ден' : 'дена'}`;
-  return new Date(iso).toLocaleDateString('mk-MK', { day: 'numeric', month: 'short' });
+  return formatDateShortMK(iso);
 };
 
 export const PostCard: React.FC<PostCardProps> = React.memo(
   ({ post, canDelete, onToggleLike, onOpenComments, onOpenProfile, onDelete }) => {
     const { colors } = useTheme();
     const styles = React.useMemo(() => makeStyles(colors), [colors]);
+    const [viewerVisible, setViewerVisible] = useState(false);
+    const [imageRatio, setImageRatio] = useState<number | null>(null);
     const authorName = post.author?.full_name || post.author?.username || 'Корисник';
     const initials = authorName
       .split(' ')
@@ -50,14 +61,15 @@ export const PostCard: React.FC<PostCardProps> = React.memo(
     const confirmDelete = () => {
       Alert.alert('Избриши објава', 'Дали сте сигурни?', [
         { text: 'Откажи', style: 'cancel' },
-        { text: 'Избриши', style: 'destructive', onPress: onDelete },
+        { text: 'Избриши', style: 'destructive', onPress: () => onDelete(post) },
       ]);
     };
 
     return (
+      <>
       <View style={styles.card}>
         <View style={styles.headerRow}>
-          <TouchableOpacity style={styles.authorTap} onPress={onOpenProfile} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.authorTap} onPress={() => onOpenProfile(post)} activeOpacity={0.7}>
             <Avatar imageUrl={post.author?.avatar_url} initials={initials} size={38} />
             <View style={styles.authorText}>
               <View style={styles.nameRow}>
@@ -81,16 +93,43 @@ export const PostCard: React.FC<PostCardProps> = React.memo(
           )}
         </View>
 
+        {post.status === 'pending' && (
+          <View style={styles.pendingPill}>
+            <Text style={styles.pendingPillText}>Чека одобрување</Text>
+          </View>
+        )}
+
         {post.content ? <Text style={styles.content}>{post.content}</Text> : null}
 
         {post.card ? <ShareCardView card={post.card} /> : null}
 
         {post.image_url && (
-          <Image source={{ uri: post.image_url }} style={styles.image} contentFit="cover" />
+          <TouchableOpacity
+            style={[styles.imageFrame, { aspectRatio: imageRatio ?? 4 / 3 }]}
+            activeOpacity={0.9}
+            onPress={() => setViewerVisible(true)}
+            accessibilityRole="imagebutton"
+            accessibilityLabel="Отвори слика на цел екран"
+          >
+            <Image
+              source={{ uri: post.image_url }}
+              style={styles.image}
+              contentFit={imageRatio ? 'cover' : 'contain'}
+              cachePolicy="memory-disk"
+              recyclingKey={post.id}
+              onLoad={e => {
+                const { width, height } = e.source;
+                if (width > 0 && height > 0) {
+                  const clamped = Math.min(Math.max(width / height, MIN_IMAGE_RATIO), MAX_IMAGE_RATIO);
+                  setImageRatio(clamped);
+                }
+              }}
+            />
+          </TouchableOpacity>
         )}
 
         <View style={styles.actionsRow}>
-          <TouchableOpacity style={styles.action} onPress={() => { hapticImpact(); onToggleLike(); }} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Лајк">
+          <TouchableOpacity style={styles.action} onPress={() => { hapticImpact(); onToggleLike(post); }} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Лајк">
             <Heart
               size={20}
               color={post.liked_by_me ? colors.primary : colors.textMuted}
@@ -100,12 +139,20 @@ export const PostCard: React.FC<PostCardProps> = React.memo(
               {post.like_count}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.action} onPress={onOpenComments} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Коментари">
+          <TouchableOpacity style={styles.action} onPress={() => onOpenComments(post)} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Коментари">
             <MessageCircle size={19} color={colors.textMuted} />
             <Text style={styles.actionText}>{post.comment_count}</Text>
           </TouchableOpacity>
         </View>
       </View>
+      {post.image_url && (
+        <ImageViewerModal
+          uri={post.image_url}
+          visible={viewerVisible}
+          onClose={() => setViewerVisible(false)}
+        />
+      )}
+    </>
     );
   }
 );
@@ -158,6 +205,21 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   deleteButton: {
     padding: 4,
   },
+  pendingPill: {
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: c.primaryTint,
+    borderWidth: 1,
+    borderColor: c.primaryTintBorder,
+  },
+  pendingPillText: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.xs,
+    color: c.primaryLight,
+  },
   content: {
     fontFamily: FONTS.body,
     fontSize: FONTS.sizes.md,
@@ -165,12 +227,18 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.textSecondary,
     marginTop: 12,
   },
-  image: {
+  // Height comes from the image's own aspect ratio (set dynamically once
+  // known via onLoad) so on-ratio posts never letterbox.
+  imageFrame: {
     width: '100%',
-    aspectRatio: 4 / 3,
     borderRadius: 16,
     marginTop: 12,
     backgroundColor: c.surfaceHigh,
+    overflow: 'hidden',
+  },
+  image: {
+    width: '100%',
+    height: '100%',
   },
   actionsRow: {
     flexDirection: 'row',

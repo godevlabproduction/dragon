@@ -1,5 +1,5 @@
 /**
- * CommentsScreen — comments under one post, with input pinned at the bottom.
+ * CommentsScreen · comments under one post, with input pinned at the bottom.
  */
 
 import React, { useState } from 'react';
@@ -15,9 +15,11 @@ import {
   Alert,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { ArrowLeft, Send } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { ArrowLeft, MessageCircle, Send } from 'lucide-react-native';
+import { ScreenContainer, ScreenErrorBoundary, SkeletonRows } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
+import { useToast } from '../../components/common';
 import { timeAgoMk } from '../../components/social/PostCard';
 import { usePostComments } from '../../hooks/useFeed';
 import { useAuthContext } from '../../contexts/AuthContext';
@@ -36,6 +38,7 @@ const CommentsContent: React.FC = () => {
   const [sending, setSending] = useState(false);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
 
   const isTrainer = Boolean(profile?.is_trainer);
 
@@ -44,7 +47,11 @@ const CommentsContent: React.FC = () => {
     setSending(true);
     const result = await addComment(text);
     setSending(false);
-    if (result.success) setText('');
+    if (result.success) {
+      setText('');
+    } else {
+      toast.error(result.error || 'Коментарот не е испратен.');
+    }
   };
 
   const confirmDelete = (commentId: string) => {
@@ -55,7 +62,7 @@ const CommentsContent: React.FC = () => {
   };
 
   return (
-    <ScreenContainer loading={loading} scrollable={false} hasDock={false}>
+    <ScreenContainer scrollable={false} hasDock={false}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -74,9 +81,15 @@ const CommentsContent: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyText}>Нема коментари. Биди прв.</Text>
-            </View>
+            loading ? (
+              <SkeletonRows count={5} />
+            ) : (
+              <EmptyState
+                iconElement={<MessageCircle size={30} color={colors.textMuted} />}
+                title="Нема коментари"
+                description="Биди прв · напиши коментар подолу."
+              />
+            )
           }
           renderItem={({ item }) => {
             const name = item.author?.full_name || item.author?.username || 'Корисник';

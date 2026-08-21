@@ -1,5 +1,5 @@
 /**
- * HomeScreen — customizable dashboard. Renders the user's chosen cards in
+ * HomeScreen · customizable dashboard. Renders the user's chosen cards in
  * their chosen order (from useHomeLayout); each card is self-contained. The
  * "Уреди почетна" button opens the drag/toggle editor (HomeEditScreen).
  */

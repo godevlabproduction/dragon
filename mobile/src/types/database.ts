@@ -30,6 +30,16 @@ export interface Profile {
   height_cm?: number | null;
   fitness_goal?: string | null;
   experience_level?: string | null;
+  gender?: 'male' | 'female' | null;
+  /** YYYY-MM-DD */
+  birth_date?: string | null;
+  weekly_workout_goal?: number | null;
+  /** 1 (Mon) .. 7 (Sun) · client-set reminder day, doesn't restrict logging. */
+  weekly_weighin_day?: number | null;
+  /** When true, the reminder is daily and weekly_weighin_day is ignored. */
+  weekly_weighin_daily?: boolean;
+  /** Client-set goal weight, used for progress + projected-date display. */
+  target_weight_kg?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -39,11 +49,19 @@ export interface Exercise {
   name_en: string;
   name_mk: string;
   description_mk: string | null;
+  /** Newline-separated performance steps (MK). When set, description_mk is a short intro. */
+  instructions_mk?: string | null;
   muscle_groups: string[];
+  /** Sub-muscle in EN (delts, lats, biceps, quads...). Null for legacy rows. */
+  target?: string | null;
   difficulty: DifficultyLevel;
   youtube_url: string | null;
   video_url: string | null;
+  /** Per-gender demo animations. Fall back to video_url when absent. */
+  video_url_male?: string | null;
+  video_url_female?: string | null;
   thumbnail_url: string | null;
+  equipment?: string | null;
   is_starter_exercise: boolean;
   created_by: string;
   created_at: string;
@@ -67,8 +85,19 @@ export interface Workout {
   name: string;
   description: string | null;
   estimated_duration_minutes: number | null;
+  /** 1 (Mon) .. 7 (Sun), one or more · which day(s) of the week this
+   * workout is placed on in the program's weekly grid (e.g. a Back/Biceps
+   * workout run twice a week). Null/empty when never explicitly placed. */
+  day_numbers: number[] | null;
   created_by: string;
   created_at: string;
+}
+
+export interface SetDetail {
+  set: number;
+  weight_kg: number | null;
+  reps: string | null;
+  rest_seconds: number | null;
 }
 
 export interface WorkoutExercise {
@@ -80,6 +109,8 @@ export interface WorkoutExercise {
   reps: string;
   rest_seconds: number;
   notes: string | null;
+  /** Optional per-set weight/rest breakdown · null = use the flat fields above for every set. */
+  set_details: SetDetail[] | null;
   exercise?: Exercise; // Joined data
 }
 
@@ -93,6 +124,7 @@ export interface WeeklyPlan {
   coach_notes: string | null;
   assigned_by: string;
   created_at: string;
+  program?: { name: string } | null; // Joined data
   workout_days?: WorkoutDay[]; // Joined data
 }
 
@@ -176,7 +208,12 @@ export interface Conversation {
   unread_count_user: number;
   unread_count_trainer: number;
   created_at: string;
+  /** User ids that muted this thread · checked by the push trigger to suppress OS notifications. */
+  muted_by: string[];
 }
+
+/** emoji -> array of user ids who reacted with it, e.g. {"❤️": ["uuid1"]} */
+export type MessageReactions = Record<string, string[]>;
 
 export interface Message {
   id: string;
@@ -185,8 +222,14 @@ export interface Message {
   recipient_id: string;
   content: string;
   image_url: string | null;
+  media_url?: string | null;
+  media_type?: 'image' | 'audio' | 'video' | null;
+  media_meta?: Record<string, unknown> | null;
   card?: import('./cards').ShareCard | null;
   read_at: string | null;
+  reactions: MessageReactions;
+  reply_to_id: string | null;
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -261,6 +304,31 @@ export interface Food {
   created_at: string;
 }
 
+export interface MealComponent {
+  food_id: string | null; // null = a one-off ingredient not in the foods table
+  name: string;
+  grams: number;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+/** A coach's reusable "whole meal" · same table the web Meals screen uses. */
+export interface MealTemplate {
+  id: string;
+  created_by: string;
+  name: string;
+  calories: number;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  components: MealComponent[];
+  prep_notes: string | null;
+  image_url: string | null;
+  created_at: string;
+}
+
 export interface MealPlan {
   id: string;
   name: string;
@@ -281,6 +349,9 @@ export interface MealPlanItem {
   carbs_g: number | null;
   fat_g: number | null;
   notes: string | null;
+  prep_notes: string | null;
+  /** Meal photo copied from the coach's meal template (R2 public URL). */
+  image_url?: string | null;
   sort_order: number;
   created_at: string;
 }

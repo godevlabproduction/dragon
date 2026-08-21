@@ -9,7 +9,7 @@
  * client-facing NutritionScreen add-meal modal.
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -17,24 +17,20 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  KeyboardAvoidingView,
-  Platform,
   Alert,
+  Pressable,
 } from 'react-native';
-import { Utensils, Plus, Pencil, Trash2, Copy, CopyPlus, Users, CheckSquare, Square } from 'lucide-react-native';
-import { Button, Input, LoadingSpinner, EmptyState, ErrorMessage } from '../../components/common';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { Utensils, Plus, Trash2, Copy, CopyPlus, Users, X, ImageOff } from 'lucide-react-native';
+import { Image as ExpoImage } from 'expo-image';
+import { Button, Input, LoadingSpinner, EmptyState } from '../../components/common';
+import { macroLine } from '../../components/nutrition/FoodListCard';
 import { GlassSheet } from '../../components/ui/Glass';
 import { useMealPlanBuilder } from '../../hooks/useMealPlanBuilder';
-import { useFoods } from '../../hooks/useFoods';
-import { supabase } from '../../services/supabase';
 import { FONTS, SPACING, BORDER_RADIUS, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import { MealPlan, MealPlanItem, MealSlot, MEAL_SLOTS, Food } from '../../types/database';
-
-type ClientRow = { id: string; full_name: string | null; username: string; avatar_url: string | null };
-
-const round1 = (n: number) => Math.round(n * 10) / 10;
+import { MealPlan, MealPlanItem, MealSlot, MEAL_SLOTS } from '../../types/database';
 
 const mealCountLabel = (count: number): string => {
   if (count === 0) return 'Нема оброци';
@@ -43,7 +39,8 @@ const mealCountLabel = (count: number): string => {
 };
 
 const MealPlanBuilderScreen: React.FC = () => {
-  const { plans, itemsFor, createPlan, deletePlan, addItem, updateItem, deleteItem, copyDay, copyDayToAll, duplicatePlan, assignToClients, loading } =
+  const navigation = useNavigation<any>();
+  const { plans, itemsFor, createPlan, deletePlan, deleteItem, copyDay, copyDayToAll, duplicatePlan, loading, refetch } =
     useMealPlanBuilder();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
@@ -57,47 +54,15 @@ const MealPlanBuilderScreen: React.FC = () => {
   // Copy-day picker
   const [copyPickerVisible, setCopyPickerVisible] = useState(false);
 
-  // Add/edit item sheet
-  const [itemModalVisible, setItemModalVisible] = useState(false);
-  const [editingItem, setEditingItem] = useState<MealPlanItem | null>(null);
-  const [editingSlot, setEditingSlot] = useState<MealSlot | null>(null);
-  const [addMode, setAddMode] = useState<'search' | 'manual'>('search');
-  const [name, setName] = useState('');
-  const [calories, setCalories] = useState('');
-  const [protein, setProtein] = useState('');
-  const [carbs, setCarbs] = useState('');
-  const [fat, setFat] = useState('');
-  const [notes, setNotes] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  // Running count of items added this session (add-another flow) — resets each open.
-  const [addedCount, setAddedCount] = useState(0);
-
-  // Assign-to-clients sheet
-  const [assignModalVisible, setAssignModalVisible] = useState(false);
-  const [clients, setClients] = useState<ClientRow[]>([]);
-  const [clientsLoading, setClientsLoading] = useState(false);
-  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
-  const [assigning, setAssigning] = useState(false);
-
-  const { results: foodResults, search: searchFoods, loading: foodsLoading } = useFoods();
-  const [foodQuery, setFoodQuery] = useState('');
-  const [selectedFood, setSelectedFood] = useState<Food | null>(null);
-  const [grams, setGrams] = useState('100');
-
   const selectedPlan = plans.find(p => p.id === selectedPlanId) ?? null;
 
-  const gramsNumber = Number(grams.trim().replace(',', '.'));
-  const validGrams = grams.trim() !== '' && Number.isFinite(gramsNumber) && gramsNumber > 0;
-  const computedMacros =
-    selectedFood && validGrams
-      ? {
-          kcal: round1((selectedFood.kcal_per_100 * gramsNumber) / 100),
-          protein: round1((selectedFood.protein_per_100 * gramsNumber) / 100),
-          carbs: round1((selectedFood.carbs_per_100 * gramsNumber) / 100),
-          fat: round1((selectedFood.fat_per_100 * gramsNumber) / 100),
-        }
-      : null;
+  // MealPlanItemForm/AssignMealPlan mutate items/assignments directly ·
+  // refetch whenever this screen regains focus so those show up here.
+  useFocusEffect(
+    useCallback(() => {
+      refetch();
+    }, [refetch])
+  );
 
   const handleCreatePlan = async () => {
     const trimmed = newPlanName.trim();
@@ -158,20 +123,6 @@ const MealPlanBuilderScreen: React.FC = () => {
     );
   };
 
-  // Clears the input fields but keeps addMode + slot context (used for add-another).
-  const clearFormFields = () => {
-    setName('');
-    setCalories('');
-    setProtein('');
-    setCarbs('');
-    setFat('');
-    setNotes('');
-    setFoodQuery('');
-    setSelectedFood(null);
-    setGrams('100');
-    setFormError(null);
-  };
-
   const handleCopyDayToAll = () => {
     if (!selectedPlan) return;
     Alert.alert(
@@ -200,77 +151,24 @@ const MealPlanBuilderScreen: React.FC = () => {
     }
   };
 
-  const handleOpenAssign = async () => {
+  const handleOpenAssign = () => {
     if (!selectedPlan) return;
-    setSelectedClientIds([]);
-    setAssignModalVisible(true);
-    setClientsLoading(true);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, username, avatar_url')
-      .eq('is_trainer', false)
-      .order('full_name');
-    setClientsLoading(false);
-    if (error) {
-      Alert.alert('Грешка', 'Не успеа вчитувањето на клиентите.');
-      return;
-    }
-    setClients((data ?? []) as ClientRow[]);
-  };
-
-  const toggleClient = (id: string) => {
-    setSelectedClientIds(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    );
-  };
-
-  const handleAssignToClients = async () => {
-    if (!selectedPlan || selectedClientIds.length === 0) return;
-    setAssigning(true);
-    const result = await assignToClients(selectedPlan.id, selectedClientIds);
-    setAssigning(false);
-    if (result.success) {
-      setAssignModalVisible(false);
-      Alert.alert('Готово', `Планот е доделен на ${result.assigned} клиенти.`);
-    } else {
-      Alert.alert('Грешка', result.error || 'Не успеа доделувањето.');
-    }
-  };
-
-  const resetItemForm = () => {
-    setAddMode('search');
-    clearFormFields();
+    navigation.navigate('AssignMealPlan', { planId: selectedPlan.id, planName: selectedPlan.name });
   };
 
   const handleOpenAdd = (slot: MealSlot) => {
-    resetItemForm();
-    setEditingItem(null);
-    setEditingSlot(slot);
-    setAddedCount(0);
-    setItemModalVisible(true);
+    if (!selectedPlan) return;
+    navigation.navigate('MealPlanItemForm', { planId: selectedPlan.id, weekday: selectedWeekday, slot });
   };
 
   const handleOpenEdit = (item: MealPlanItem) => {
-    resetItemForm();
-    setAddMode('manual');
-    setAddedCount(0);
-    setEditingItem(item);
-    setEditingSlot(item.slot);
-    setName(item.name);
-    setCalories(String(item.calories));
-    setProtein(item.protein_g != null ? String(item.protein_g) : '');
-    setCarbs(item.carbs_g != null ? String(item.carbs_g) : '');
-    setFat(item.fat_g != null ? String(item.fat_g) : '');
-    setNotes(item.notes ?? '');
-    setItemModalVisible(true);
-  };
-
-  const handleCloseItemModal = () => {
-    setItemModalVisible(false);
-    setEditingItem(null);
-    setEditingSlot(null);
-    setAddedCount(0);
-    resetItemForm();
+    if (!selectedPlan) return;
+    navigation.navigate('MealPlanItemForm', {
+      planId: selectedPlan.id,
+      weekday: selectedWeekday,
+      slot: item.slot,
+      item,
+    });
   };
 
   const handleDeleteItem = (item: MealPlanItem) => {
@@ -286,124 +184,6 @@ const MealPlanBuilderScreen: React.FC = () => {
       },
     ]);
   };
-
-  const handleSubmitManualItem = async () => {
-    if (!selectedPlan || !editingSlot) return;
-
-    const trimmedName = name.trim();
-    // users type '350,5' — normalize the decimal comma to a dot before Number()
-    const hasCalories = calories.trim() !== '';
-    const caloriesNumber = Number(calories.trim().replace(',', '.'));
-
-    // Only Име is required. Калории optional (→ 0). Macros optional.
-    if (!trimmedName) {
-      setFormError('Внесете име на оброкот.');
-      return;
-    }
-    if (hasCalories && (!Number.isFinite(caloriesNumber) || caloriesNumber < 0)) {
-      setFormError('Внесете важечки број на калории.');
-      return;
-    }
-
-    const parseMacro = (value: string): number | undefined | null => {
-      if (!value.trim()) return undefined;
-      const n = Number(value.trim().replace(',', '.'));
-      return Number.isFinite(n) && n >= 0 ? n : null;
-    };
-
-    const proteinValue = parseMacro(protein);
-    const carbsValue = parseMacro(carbs);
-    const fatValue = parseMacro(fat);
-
-    if (proteinValue === null || carbsValue === null || fatValue === null) {
-      setFormError('Внесете важечки број на грамови за макронутриентите.');
-      return;
-    }
-
-    setFormError(null);
-    setSaving(true);
-
-    const caloriesValue = hasCalories ? Math.round(caloriesNumber) : 0;
-
-    const result = editingItem
-      ? await updateItem(editingItem.id, {
-          name: trimmedName,
-          calories: caloriesValue,
-          protein_g: proteinValue ?? null,
-          carbs_g: carbsValue ?? null,
-          fat_g: fatValue ?? null,
-          notes: notes.trim() || null,
-        })
-      : await addItem({
-          plan_id: selectedPlan.id,
-          weekday: selectedWeekday,
-          slot: editingSlot,
-          name: trimmedName,
-          calories: caloriesValue,
-          protein_g: proteinValue ?? null,
-          carbs_g: carbsValue ?? null,
-          fat_g: fatValue ?? null,
-          notes: notes.trim() || undefined,
-        });
-
-    setSaving(false);
-
-    if (result.success) {
-      if (editingItem) {
-        handleCloseItemModal();
-      } else {
-        // Add-another: keep the sheet + slot context open, clear the fields.
-        clearFormFields();
-        setAddedCount(c => c + 1);
-      }
-    } else {
-      setFormError((result as { error?: string }).error || 'Неуспешно зачувување.');
-    }
-  };
-
-  const handleSubmitFoodItem = async () => {
-    if (!selectedPlan || !editingSlot || !selectedFood || !computedMacros) {
-      setFormError('Изберете храна и внесете важечки број на грамови.');
-      return;
-    }
-
-    setFormError(null);
-    setSaving(true);
-
-    const payload = {
-      name: `${selectedFood.name_mk} ${grams.trim()} г`,
-      calories: Math.round(computedMacros.kcal),
-      protein_g: computedMacros.protein,
-      carbs_g: computedMacros.carbs,
-      fat_g: computedMacros.fat,
-    };
-
-    const result = editingItem
-      ? await updateItem(editingItem.id, payload)
-      : await addItem({
-          plan_id: selectedPlan.id,
-          weekday: selectedWeekday,
-          slot: editingSlot,
-          ...payload,
-        });
-
-    setSaving(false);
-
-    if (result.success) {
-      if (editingItem) {
-        handleCloseItemModal();
-      } else {
-        clearFormFields();
-        setAddedCount(c => c + 1);
-      }
-    } else {
-      setFormError((result as { error?: string }).error || 'Неуспешно зачувување.');
-    }
-  };
-
-  const handleSubmitItem = () => (addMode === 'search' ? handleSubmitFoodItem() : handleSubmitManualItem());
-
-  const isManualMode = addMode === 'manual';
 
   return (
     <View style={styles.container}>
@@ -558,32 +338,50 @@ const MealPlanBuilderScreen: React.FC = () => {
                   {slotItems.length === 0 ? (
                     <Text style={styles.slotEmpty}>Нема оброци</Text>
                   ) : (
-                    slotItems.map(item => (
-                      <View key={item.id} style={styles.itemRow}>
-                        <Text style={styles.itemName} numberOfLines={1}>
-                          {item.name}
-                        </Text>
-                        <Text style={styles.itemCalories}>{item.calories} кал</Text>
+                    <View style={styles.itemGrid}>
+                      {slotItems.map(item => (
                         <TouchableOpacity
+                          key={item.id}
+                          style={styles.mealCard}
                           onPress={() => handleOpenEdit(item)}
-                          style={styles.itemIconButton}
-                          hitSlop={8}
+                          activeOpacity={0.85}
                           accessibilityRole="button"
                           accessibilityLabel={`Уреди ${item.name}`}
                         >
-                          <Pencil size={16} color={colors.textMuted} />
+                          <View style={styles.mealCardImageWrap}>
+                            {item.image_url ? (
+                              <ExpoImage
+                                source={{ uri: item.image_url }}
+                                style={styles.mealCardImage}
+                                contentFit="cover"
+                                cachePolicy="memory-disk"
+                                recyclingKey={item.id}
+                              />
+                            ) : (
+                              <View style={[styles.mealCardImage, styles.mealCardImageEmpty]}>
+                                <ImageOff size={22} color={colors.textMuted} />
+                                <Text style={styles.mealCardImageEmptyText}>Нема слика</Text>
+                              </View>
+                            )}
+                            <TouchableOpacity
+                              onPress={() => handleDeleteItem(item)}
+                              style={styles.mealCardDeleteBadge}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Избриши ${item.name}`}
+                            >
+                              <Trash2 size={14} color="#fff" />
+                            </TouchableOpacity>
+                          </View>
+                          <Text style={styles.mealCardName} numberOfLines={2}>
+                            {item.name}
+                          </Text>
+                          <Text style={styles.mealCardMacros} numberOfLines={1}>
+                            {macroLine(item)}
+                          </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => handleDeleteItem(item)}
-                          style={styles.itemIconButton}
-                          hitSlop={8}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Избриши ${item.name}`}
-                        >
-                          <Trash2 size={16} color={colors.textMuted} />
-                        </TouchableOpacity>
-                      </View>
-                    ))
+                      ))}
+                    </View>
                   )}
                 </View>
               );
@@ -600,8 +398,20 @@ const MealPlanBuilderScreen: React.FC = () => {
         onRequestClose={() => setCopyPickerVisible(false)}
       >
         <View style={styles.modalOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setCopyPickerVisible(false)} accessibilityLabel="Затвори" />
           <GlassSheet style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Копирај во {selectedPlan ? DAYS_OF_WEEK_MK[selectedWeekday] : ''}</Text>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.modalTitle}>Копирај во {selectedPlan ? DAYS_OF_WEEK_MK[selectedWeekday] : ''}</Text>
+              <TouchableOpacity
+                onPress={() => setCopyPickerVisible(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Затвори"
+              >
+                <X size={22} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
             <Text style={styles.modalSubtitle}>Изберете од кој ден да се копираат оброците.</Text>
             <ScrollView>
               {DAYS_OF_WEEK_MK.map((dayName, idx) => {
@@ -621,245 +431,6 @@ const MealPlanBuilderScreen: React.FC = () => {
             <Button
               title="Откажи"
               onPress={() => setCopyPickerVisible(false)}
-              variant="outline"
-              fullWidth
-              style={styles.cancelButton}
-            />
-          </GlassSheet>
-        </View>
-      </Modal>
-
-      {/* Add/edit item */}
-      <Modal visible={itemModalVisible} animationType="slide" transparent onRequestClose={handleCloseItemModal}>
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <GlassSheet style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{editingItem ? 'Уреди оброк' : 'Додади оброк'}</Text>
-
-            <View style={styles.segmentRow}>
-              <TouchableOpacity
-                style={[styles.segmentButton, addMode === 'search' && styles.segmentButtonActive]}
-                onPress={() => setAddMode('search')}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Пребарај храна"
-              >
-                <Text style={[styles.segmentText, addMode === 'search' && styles.segmentTextActive]}>
-                  Пребарај
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.segmentButton, addMode === 'manual' && styles.segmentButtonActive]}
-                onPress={() => setAddMode('manual')}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel="Рачен внес"
-              >
-                <Text style={[styles.segmentText, addMode === 'manual' && styles.segmentTextActive]}>Рачно</Text>
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView keyboardShouldPersistTaps="handled">
-              {isManualMode ? (
-                <>
-                  <Input
-                    label="Име"
-                    required
-                    value={name}
-                    onChangeText={setName}
-                    placeholder="пр. Овесна каша"
-                  />
-                  <Input
-                    label="Калории"
-                    value={calories}
-                    onChangeText={setCalories}
-                    placeholder="незадолжително"
-                    keyboardType="numeric"
-                  />
-                  <View style={styles.macroRow}>
-                    <Input
-                      label="П (г)"
-                      value={protein}
-                      onChangeText={setProtein}
-                      keyboardType="numeric"
-                      containerStyle={styles.macroInput}
-                    />
-                    <Input
-                      label="Ј (г)"
-                      value={carbs}
-                      onChangeText={setCarbs}
-                      keyboardType="numeric"
-                      containerStyle={styles.macroInput}
-                    />
-                    <Input
-                      label="М (г)"
-                      value={fat}
-                      onChangeText={setFat}
-                      keyboardType="numeric"
-                      containerStyle={styles.macroInput}
-                    />
-                  </View>
-                  <Input
-                    label="Белешка"
-                    value={notes}
-                    onChangeText={setNotes}
-                    placeholder="незадолжително"
-                    multiline
-                    numberOfLines={2}
-                  />
-                </>
-              ) : (
-                <>
-                  <Input
-                    placeholder="Пребарај храна…"
-                    value={foodQuery}
-                    onChangeText={text => {
-                      setFoodQuery(text);
-                      setSelectedFood(null);
-                      searchFoods(text);
-                    }}
-                  />
-
-                  {!selectedFood && foodQuery.trim().length >= 2 && (
-                    <View style={styles.foodResults}>
-                      {foodsLoading && <Text style={styles.macroHelper}>Пребарување...</Text>}
-                      {!foodsLoading && foodResults.length === 0 && (
-                        <Text style={styles.macroHelper}>Нема резултати.</Text>
-                      )}
-                      {foodResults.map(food => (
-                        <TouchableOpacity
-                          key={food.id}
-                          style={styles.foodRow}
-                          onPress={() => {
-                            setSelectedFood(food);
-                            setGrams('100');
-                          }}
-                          activeOpacity={0.7}
-                        >
-                          <Text style={styles.foodRowName}>{food.name_mk}</Text>
-                          <Text style={styles.foodRowKcal}>{food.kcal_per_100} кал / 100 г</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
-
-                  {selectedFood && (
-                    <View style={styles.selectedFoodBox}>
-                      <View style={styles.selectedFoodHeader}>
-                        <Text style={styles.selectedFoodName}>{selectedFood.name_mk}</Text>
-                        <TouchableOpacity
-                          onPress={() => setSelectedFood(null)}
-                          activeOpacity={0.7}
-                          accessibilityRole="button"
-                          accessibilityLabel="Промени храна"
-                        >
-                          <Text style={styles.changeFoodText}>Промени</Text>
-                        </TouchableOpacity>
-                      </View>
-                      <Input
-                        label="Грами"
-                        value={grams}
-                        onChangeText={setGrams}
-                        keyboardType="numeric"
-                        placeholder="100"
-                      />
-                      {computedMacros ? (
-                        <Text style={styles.computedLine}>
-                          {computedMacros.kcal} кал · П {computedMacros.protein} г · Ј {computedMacros.carbs} г · М{' '}
-                          {computedMacros.fat} г
-                        </Text>
-                      ) : (
-                        <Text style={styles.macroHelper}>Внесете важечки број на грамови.</Text>
-                      )}
-                    </View>
-                  )}
-                </>
-              )}
-
-              {formError && <ErrorMessage message={formError} />}
-
-              {!editingItem && addedCount > 0 && (
-                <Text style={styles.addedNote}>
-                  Додадено: {addedCount} {addedCount === 1 ? 'оброк' : 'оброци'}
-                </Text>
-              )}
-
-              <Button
-                title="Зачувај"
-                onPress={handleSubmitItem}
-                variant="primary"
-                fullWidth
-                loading={saving}
-                disabled={addMode === 'search' && (!selectedFood || !computedMacros)}
-              />
-              <Button
-                title={editingItem ? 'Откажи' : 'Готово'}
-                onPress={handleCloseItemModal}
-                variant="outline"
-                fullWidth
-                style={styles.cancelButton}
-              />
-            </ScrollView>
-          </GlassSheet>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Assign to clients */}
-      <Modal
-        visible={assignModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setAssignModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <GlassSheet style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Додели на клиенти</Text>
-            <Text style={styles.modalSubtitle}>
-              {selectedPlan ? `Изберете клиенти за „${selectedPlan.name}“.` : ''}
-            </Text>
-            {clientsLoading ? (
-              <LoadingSpinner text="Вчитување..." />
-            ) : clients.length === 0 ? (
-              <Text style={styles.macroHelper}>Нема клиенти.</Text>
-            ) : (
-              <ScrollView style={styles.clientList}>
-                {clients.map(client => {
-                  const checked = selectedClientIds.includes(client.id);
-                  const label = client.full_name?.trim() || `@${client.username}`;
-                  return (
-                    <TouchableOpacity
-                      key={client.id}
-                      style={styles.clientRow}
-                      onPress={() => toggleClient(client.id)}
-                      activeOpacity={0.7}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked }}
-                      accessibilityLabel={label}
-                    >
-                      {checked ? (
-                        <CheckSquare size={20} color={colors.primary} />
-                      ) : (
-                        <Square size={20} color={colors.textMuted} />
-                      )}
-                      <Text style={styles.clientRowName} numberOfLines={1}>{label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <Button
-              title={selectedClientIds.length > 0 ? `Додели (${selectedClientIds.length})` : 'Додели'}
-              onPress={handleAssignToClients}
-              variant="primary"
-              fullWidth
-              loading={assigning}
-              disabled={selectedClientIds.length === 0}
-            />
-            <Button
-              title="Откажи"
-              onPress={() => setAssignModalVisible(false)}
               variant="outline"
               fullWidth
               style={styles.cancelButton}
@@ -898,7 +469,8 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     marginBottom: SPACING.md,
   },
   newPlanInput: {
-    marginBottom: 0,
+    // Breathing room between the plan-name input and the "Нов план" button.
+    marginBottom: SPACING.sm,
   },
   planList: {
     gap: SPACING.sm,
@@ -915,7 +487,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   planRowSelected: {
     borderColor: c.primary,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    backgroundColor: c.primaryTint,
   },
   planRowInfo: {
     flex: 1,
@@ -956,7 +528,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderColor: c.border,
   },
   weekdayChipActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.18)',
+    backgroundColor: c.primaryTint,
     borderColor: c.primary,
   },
   weekdayChipText: {
@@ -1014,35 +586,125 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.sm,
     color: c.textMuted,
   },
-  itemRow: {
+  itemGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: SPACING.xs,
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
   },
-  itemName: {
-    flex: 1,
+  mealCard: {
+    width: '47%',
+    backgroundColor: c.surface,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: BORDER_RADIUS.xl,
+    overflow: 'hidden',
+    paddingBottom: SPACING.sm,
+  },
+  mealCardImageWrap: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    marginBottom: SPACING.xs,
+  },
+  mealCardImage: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: c.surfaceHigh,
+  },
+  mealCardImageEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  mealCardImageEmptyText: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.xxs,
+    color: c.textMuted,
+  },
+  mealCardDeleteBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mealCardName: {
     fontFamily: FONTS.bodyMedium,
     fontSize: FONTS.sizes.sm,
     color: c.text,
-    marginRight: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
   },
-  itemCalories: {
+  mealCardMacros: {
     fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.xs,
+    fontSize: FONTS.sizes.xxs,
     color: c.textMuted,
-    marginRight: SPACING.sm,
+    marginTop: 1,
+    paddingHorizontal: SPACING.sm,
+    fontVariant: ['tabular-nums'],
   },
-  itemIconButton: {
-    padding: SPACING.xs,
+  imagePickerWrap: {
+    alignSelf: 'center',
+    marginBottom: SPACING.md,
+  },
+  imagePickerPreview: {
+    width: 96,
+    height: 96,
+    borderRadius: BORDER_RADIUS.lg,
+    backgroundColor: c.surfaceHigh,
+  },
+  imagePickerEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderStyle: 'dashed',
+  },
+  imagePickerEmptyText: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.xxs,
+    color: c.textMuted,
+    textAlign: 'center',
+    paddingHorizontal: 4,
   },
   modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: c.scrim,
   },
   modalContent: {
-    padding: SPACING.lg,
-    maxHeight: '85%',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.lg,
+    maxHeight: '88%',
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: c.surfaceHighest,
+    marginBottom: SPACING.sm,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  sheetBody: {
+    flexGrow: 0,
+  },
+  sheetBodyContent: {
+    paddingBottom: SPACING.md,
+  },
+  sheetFooter: {
+    paddingTop: SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
   },
   modalTitle: {
     fontFamily: FONTS.heading,
@@ -1109,26 +771,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   foodResults: {
     marginBottom: SPACING.md,
-  },
-  foodRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: SPACING.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: c.border,
-  },
-  foodRowName: {
-    flex: 1,
-    fontFamily: FONTS.bodyMedium,
-    fontSize: FONTS.sizes.sm,
-    color: c.text,
-    marginRight: SPACING.sm,
-  },
-  foodRowKcal: {
-    fontFamily: FONTS.body,
-    fontSize: FONTS.sizes.xs,
-    color: c.textMuted,
+    gap: SPACING.sm,
   },
   selectedFoodBox: {
     backgroundColor: c.surface,

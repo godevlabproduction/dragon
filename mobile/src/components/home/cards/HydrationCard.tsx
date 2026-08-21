@@ -1,5 +1,5 @@
 /**
- * HydrationCard ('hydration') — today's water intake vs the daily goal, with
+ * HydrationCard ('hydration') · today's water intake vs the daily goal, with
  * inline quick-add (+250мл) and undo controls. Mirrors the HomeScreen
  * hydration UI.
  */
@@ -8,14 +8,18 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Droplet } from 'lucide-react-native';
 import { useHydration } from '../../../hooks/useHydration';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { FONTS, BORDER_RADIUS, SPACING, HYDRATION_GOAL_ML } from '../../../utils/constants';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const HydrationCard: React.FC = () => {
-  const { totalMl, loading, addWater, undoLast } = useHydration();
+  const { totalMl, loading, addWater, undoLast, refetch } = useHydration();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // Water logged elsewhere (Nutrition tab) must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   const current = (totalMl / 1000).toFixed(1).replace('.', ',');
   const goal = (HYDRATION_GOAL_ML / 1000).toFixed(1).replace('.', ',');

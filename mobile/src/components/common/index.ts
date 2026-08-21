@@ -9,7 +9,6 @@ export { default as Button } from './Button';
 export { default as Input } from './Input';
 export { default as Card } from './Card';
 export { default as LoadingSpinner } from './LoadingSpinner';
-export { default as PaywallBanner } from './PaywallBanner';
 export { default as ErrorMessage } from './ErrorMessage';
 export { default as EmptyState } from './EmptyState';
 
@@ -26,3 +25,14 @@ export { default as Avatar } from './Avatar';
 export { default as Checkbox } from './Checkbox';
 export { default as Divider } from './Divider';
 export { default as SocialButton } from './SocialButton';
+
+// Consistency-pass primitives
+export { ToastProvider, useToast } from './Toast';
+export { default as ConfirmSheet } from './ConfirmSheet';
+export { default as CountBadge } from './CountBadge';
+export { default as SelectChip } from './SelectChip';
+export { default as IconButton } from './IconButton';
+export { default as BackButton } from './BackButton';
+export { default as Skeleton } from './Skeleton';
+export { default as ListRow, RowDivider } from './ListRow';
+export { initialsFromName } from './Avatar';

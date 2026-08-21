@@ -1,18 +1,15 @@
 /**
  * ProfileScreen
  *
- * Stitch-styled profile hub: centered avatar with gold ring + verified/premium
- * badge, real quick-stats row, account settings menu and sign-out.
+ * Stitch-styled profile hub: centered avatar with gold ring,
+ * real quick-stats row, account settings menu and sign-out.
  */
 
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, Switch } from 'react-native';
 import {
-  BadgeCheck,
-  Star,
-  CreditCard,
   UserCog,
-  History,
+  CalendarClock,
   LogOut,
   ChevronRight,
   Zap,
@@ -24,14 +21,13 @@ import { useNavigation } from '@react-navigation/native';
 import Constants from 'expo-constants';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
-import { useSubscriptionContext } from '../../contexts/SubscriptionContext';
 import { useWorkoutStats } from '../../hooks/useWorkoutStats';
 import { useProgress } from '../../hooks/useProgress';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { Skeleton, useToast } from '../../components/common';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme, ThemeMode } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import PersonalDataModal from './PersonalDataModal';
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
   { mode: 'system', label: 'Систем' },
@@ -45,9 +41,10 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
 
 const ProfileContent: React.FC = () => {
   const navigation = useNavigation();
-  const { profile, signOut, loading, refreshProfile } = useAuthContext();
+  const { profile, signOut, refreshProfile } = useAuthContext();
   const { colors, mode, setMode } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
   const [shareProgress, setShareProgress] = useState(profile?.share_progress ?? true);
 
   const toggleShareProgress = async (value: boolean) => {
@@ -59,19 +56,28 @@ const ProfileContent: React.FC = () => {
     if (error) {
       console.error('❌ Error updating share_progress:', error);
       setShareProgress(!value);
+      toast.error('Промената не е зачувана. Обидете се повторно.');
     } else {
       refreshProfile();
     }
   };
-  const { isPremium, restorePurchases } = useSubscriptionContext();
   const { stats } = useWorkoutStats();
   const { latestEntry } = useProgress();
-  const [personalDataVisible, setPersonalDataVisible] = useState(false);
 
+  // No profile yet (initial auth load) · skeleton mirrors the real layout.
   if (!profile) {
     return (
-      <ScreenContainer loading withHeader>
-        <View />
+      <ScreenContainer withHeader>
+        <View style={styles.header}>
+          <Skeleton circle width={96} />
+          <Skeleton width={150} height={20} style={{ marginTop: SPACING.md }} />
+          <Skeleton width={190} height={12} style={{ marginTop: SPACING.sm }} />
+        </View>
+        <View style={styles.statsRow}>
+          <Skeleton height={92} radius={20} style={{ flex: 1 }} />
+          <Skeleton height={92} radius={20} style={{ flex: 1 }} />
+        </View>
+        <Skeleton height={230} radius={20} style={{ marginTop: SPACING.lg }} />
       </ScreenContainer>
     );
   }
@@ -87,20 +93,12 @@ const ProfileContent: React.FC = () => {
     ]);
   };
 
-  const handleRestorePurchases = async () => {
-    const result = await restorePurchases();
-    Alert.alert(
-      result.success ? 'Успех' : 'Инфо',
-      result.success ? 'Вашите купувања се вратени.' : 'Не се пронајдени активни претплати.'
-    );
-  };
-
   const initial = (profile.full_name || profile.username || '?').charAt(0).toUpperCase();
-  const weightValue = latestEntry?.weight_kg != null ? String(Math.round(latestEntry.weight_kg * 10) / 10) : '—';
+  const weightValue = latestEntry?.weight_kg != null ? String(Math.round(latestEntry.weight_kg * 10) / 10) : '-';
   const appVersion = Constants.expoConfig?.version || '1.0.0';
 
   return (
-    <ScreenContainer loading={loading} withHeader>
+    <ScreenContainer withHeader>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.avatarRing}>
@@ -111,20 +109,9 @@ const ProfileContent: React.FC = () => {
               <Text style={styles.avatarText}>{initial}</Text>
             </View>
           )}
-          {isPremium && (
-            <View style={styles.verifiedBadge}>
-              <BadgeCheck size={16} color={colors.onPrimary} fill={colors.primary} />
-            </View>
-          )}
         </View>
         <Text style={styles.name}>{profile.full_name || profile.username}</Text>
         <Text style={styles.email}>{profile.email}</Text>
-        {isPremium && (
-          <View style={styles.premiumPill}>
-            <Star size={14} color={colors.primaryLight} fill={colors.primaryLight} />
-            <Text style={styles.premiumPillText}>ПРЕМИУМ ЧЛЕН</Text>
-          </View>
-        )}
       </View>
 
       {/* Quick stats */}
@@ -133,7 +120,7 @@ const ProfileContent: React.FC = () => {
           <Text style={styles.statLabel}>ТЕКОВНА ТЕЖИНА</Text>
           <View style={styles.statValueRow}>
             <Text style={styles.statValue}>{weightValue}</Text>
-            {weightValue !== '—' && <Text style={styles.statUnit}>кг</Text>}
+            {weightValue !== '-' && <Text style={styles.statUnit}>кг</Text>}
           </View>
         </View>
         <View style={styles.statCard}>
@@ -158,18 +145,18 @@ const ProfileContent: React.FC = () => {
             <View style={styles.divider} />
           </>
         )}
-        <MenuRow
-          icon={CreditCard}
-          label="Претплата"
-          onPress={() => navigation.navigate('Upgrade' as never)}
-        />
-        <View style={styles.divider} />
-        <MenuRow icon={UserCog} label="Лични податоци" onPress={() => setPersonalDataVisible(true)} />
+        <MenuRow icon={UserCog} label="Лични податоци" onPress={() => navigation.navigate('PersonalData' as never)} />
         <View style={styles.divider} />
         <MenuRow
           icon={UserPlus}
           label="Пријатели"
           onPress={() => navigation.navigate('Friends' as never)}
+        />
+        <View style={styles.divider} />
+        <MenuRow
+          icon={CalendarClock}
+          label="Историја на тренинзи"
+          onPress={() => navigation.navigate('WorkoutHistory' as never)}
         />
         <View style={styles.divider} />
         <View style={styles.menuRow}>
@@ -182,12 +169,10 @@ const ProfileContent: React.FC = () => {
           <Switch
             value={shareProgress}
             onValueChange={toggleShareProgress}
-            trackColor={{ false: colors.surfaceHighest, true: 'rgba(56,189,248,0.45)' }}
+            trackColor={{ false: colors.surfaceHighest, true: colors.primaryTintBorder }}
             thumbColor={shareProgress ? colors.primary : colors.lightGray}
           />
         </View>
-        <View style={styles.divider} />
-        <MenuRow icon={History} label="Обнови купувања" onPress={handleRestorePurchases} />
       </View>
 
       {/* Appearance */}
@@ -220,10 +205,6 @@ const ProfileContent: React.FC = () => {
         Верзија {appVersion} • Dragon
       </Text>
 
-      <PersonalDataModal
-        visible={personalDataVisible}
-        onClose={() => setPersonalDataVisible(false)}
-      />
     </ScreenContainer>
   );
 };
@@ -291,19 +272,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: 36,
     fontFamily: FONTS.heading,
   },
-  verifiedBadge: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: c.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    borderColor: c.background,
-  },
   name: {
     color: c.text,
     fontSize: FONTS.sizes.xxl,
@@ -315,23 +283,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontSize: FONTS.sizes.sm,
     fontFamily: FONTS.body,
     marginBottom: 12,
-  },
-  premiumPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 9999,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
-    backgroundColor: 'rgba(56,189,248,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.38)',
-  },
-  premiumPillText: {
-    color: c.primaryLight,
-    fontSize: FONTS.sizes.xs,
-    fontFamily: FONTS.bodyBold,
-    letterSpacing: 0.5,
   },
   statsRow: {
     flexDirection: 'row',
@@ -385,8 +336,8 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderColor: c.border,
   },
   themeChipActive: {
-    backgroundColor: 'rgba(56,189,248,0.16)',
-    borderColor: 'rgba(56,189,248,0.4)',
+    backgroundColor: c.primaryTint,
+    borderColor: c.primaryTintBorder,
   },
   themeChipText: {
     fontFamily: FONTS.bodySemiBold,
@@ -460,7 +411,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   versionCaption: {
     textAlign: 'center',
     color: c.textMuted,
-    opacity: 0.4,
     fontSize: FONTS.sizes.xs,
     fontFamily: FONTS.body,
     marginTop: SPACING.md,

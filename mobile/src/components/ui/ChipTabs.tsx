@@ -72,9 +72,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderRadius: 999,
   },
   activeChip: {
-    backgroundColor: 'rgba(56,189,248,0.18)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.35)',
+    borderColor: c.primaryTintBorder,
     paddingHorizontal: 17,
     paddingVertical: 6,
   },

@@ -132,14 +132,19 @@ export const useConversations = () => {
     fetchConversations();
   }, [fetchConversations]);
 
-  // Live refresh the list whenever any of the coach's messages change.
+  // Live refresh whenever any of the coach's conversations change · this
+  // covers every case that should move/update a row in the list: a message
+  // arriving (either direction · last_message_at is touched by the same
+  // trigger regardless of who sent it), and markRead's unread_count_trainer
+  // update. Listening only for inbound messages (the previous filter) meant
+  // the coach's own sends and read receipts never refreshed this list.
   useEffect(() => {
     if (!coachId) return;
     const channel = supabase
       .channel(`coach-inbox:${coachId}`)
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `recipient_id=eq.${coachId}` },
+        { event: 'UPDATE', schema: 'public', table: 'conversations', filter: `trainer_id=eq.${coachId}` },
         () => fetchConversations()
       )
       .subscribe();

@@ -3,7 +3,7 @@
  * Track today's water intake (water_intake)
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabase';
 import { WaterIntake } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
@@ -16,13 +16,8 @@ export const useHydration = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user) {
-      fetchWaterIntake();
-    }
-  }, [user]);
-
-  const fetchWaterIntake = async () => {
+  // Memoized so focus-refetch consumers (home cards) get a stable callback.
+  const fetchWaterIntake = useCallback(async () => {
     if (!user) return;
 
     try {
@@ -48,7 +43,13 @@ export const useHydration = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      fetchWaterIntake();
+    }
+  }, [user, fetchWaterIntake]);
 
   const addWater = async (amountMl: number = 250) => {
     if (!user) return { success: false, error: 'Not authenticated' };

@@ -1,5 +1,5 @@
 /**
- * LoginScreen — passwordless
+ * LoginScreen · passwordless
  *
  * Email-only: sends a 6-digit code to the user's inbox, then hands off
  * to the OTP screen for verification.

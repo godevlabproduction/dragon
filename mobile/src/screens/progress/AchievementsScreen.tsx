@@ -1,17 +1,16 @@
 /**
- * AchievementsScreen — level hero, week streak, badge grid.
+ * AchievementsScreen · level hero, week streak, badge grid.
  * Route param userId lets it show someone else's stats (share_progress-gated).
  */
 
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ArrowLeft, Flame, Award, Share2 } from 'lucide-react-native';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { Skeleton } from '../../components/common';
 import { useGamification } from '../../hooks/useGamification';
 import { useAuthContext } from '../../contexts/AuthContext';
-import { ShareSheet } from '../../components/social/ShareSheet';
-import { ShareCard } from '../../types/cards';
 import {
   ACHIEVEMENTS,
   isUnlocked,
@@ -19,11 +18,12 @@ import {
   GamificationStats,
 } from '../../utils/gamification';
 import { RootStackParamList } from '../../navigation/types';
-import { FONTS } from '../../utils/constants';
+import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
-const formatNum = (n: number) => n.toLocaleString('mk-MK');
+const formatNum = (n: number) => formatNumberMK(n);
 
 const BadgeTile: React.FC<{
   stats: GamificationStats;
@@ -74,14 +74,36 @@ const AchievementsContent: React.FC = () => {
   const userId = route.params?.userId;
   const { user } = useAuthContext();
   const { stats, loading, error, refetch } = useGamification(userId);
-  const [shareCard, setShareCard] = useState<ShareCard | null>(null);
 
   const level = stats ? levelForXp(stats.xp) : null;
   const unlockedCount = stats ? ACHIEVEMENTS.filter(a => isUnlocked(a, stats)).length : 0;
   const canShare = !userId || userId === user?.id;
 
+  // Initial load holds the level/streak/badges layout with skeleton blocks.
+  if (loading && !error) {
+    return (
+      <ScreenContainer scrollable={false} hasDock={false}>
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
+            <ArrowLeft size={22} color={colors.text} />
+          </TouchableOpacity>
+          <Text style={styles.header}>Достигнувања</Text>
+        </View>
+        <View style={styles.scroll}>
+          <Skeleton height={104} radius={BORDER_RADIUS.card} style={{ marginBottom: SPACING.md }} />
+          <View style={{ flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.md }}>
+            <Skeleton height={110} radius={BORDER_RADIUS.card} style={{ flex: 1 }} />
+            <Skeleton height={110} radius={BORDER_RADIUS.card} style={{ flex: 1 }} />
+          </View>
+          <Skeleton width={120} height={18} style={{ marginBottom: SPACING.sm }} />
+          <Skeleton height={220} radius={BORDER_RADIUS.card} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
   return (
-    <ScreenContainer loading={loading} error={error} onRetry={refetch} scrollable={false} hasDock={false}>
+    <ScreenContainer error={error} onRetry={refetch} scrollable={false} hasDock={false}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ArrowLeft size={22} color={colors.text} />
@@ -143,14 +165,12 @@ const AchievementsContent: React.FC = () => {
                 stats={stats}
                 index={i}
                 canShare={canShare}
-                onShare={(achievementId) => setShareCard({ type: 'badge', v: 1, badge_id: achievementId })}
+                onShare={(achievementId) => navigation.navigate('ShareCard', { card: { type: 'badge', v: 1, badge_id: achievementId } })}
               />
             ))}
           </View>
         </ScrollView>
-      )}
-      <ShareSheet visible={!!shareCard} card={shareCard} onClose={() => setShareCard(null)} />
-    </ScreenContainer>
+      )}    </ScreenContainer>
   );
 };
 
@@ -186,9 +206,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   levelCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(56,189,248,0.10)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.30)',
+    borderColor: c.primaryTintBorder,
     borderRadius: 24,
     padding: 18,
   },
@@ -196,7 +216,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: 'rgba(56,189,248,0.18)',
+    backgroundColor: c.primaryTint,
     borderWidth: 2,
     borderColor: c.primary,
     alignItems: 'center',
@@ -204,7 +224,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   levelNumber: {
     fontFamily: FONTS.headingBold,
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     color: c.primaryLight,
     lineHeight: 30,
   },
@@ -258,7 +278,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   streakValue: {
     fontFamily: FONTS.headingBold,
-    fontSize: 30,
+    fontSize: FONTS.sizes.stat,
     color: c.text,
     marginTop: 6,
     letterSpacing: -0.5,
@@ -308,14 +328,14 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: 'rgba(56,189,248,0.16)',
+    backgroundColor: c.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeUnlocked: {
-    backgroundColor: 'rgba(56,189,248,0.10)',
+    backgroundColor: c.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.32)',
+    borderColor: c.primaryTintBorder,
   },
   badgeLocked: {
     backgroundColor: c.surface,
@@ -330,7 +350,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   badgeIconUnlocked: {
-    backgroundColor: 'rgba(56,189,248,0.16)',
+    backgroundColor: c.primaryTint,
   },
   badgeIconLocked: {
     backgroundColor: c.surface,
@@ -347,17 +367,17 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   badgeDescription: {
     fontFamily: FONTS.body,
-    fontSize: 10.5,
+    fontSize: FONTS.sizes.xs,
     lineHeight: 14,
-    color: c.textMuted,
+    color: c.textSecondary,
     textAlign: 'center',
     marginTop: 3,
     minHeight: 28,
   },
   badgeProgress: {
     fontFamily: FONTS.bodyMedium,
-    fontSize: 10.5,
-    color: c.textMuted,
+    fontSize: FONTS.sizes.xs,
+    color: c.textSecondary,
     marginTop: 4,
   },
   badgeProgressDone: {

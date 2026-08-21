@@ -35,12 +35,15 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderTopColor: c.surfaceHighest,
     borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginBottom: 20,
+    height: 46,
   },
   input: {
     flex: 1,
     marginLeft: 10,
+    // Android inflates a TextInput's own vertical padding by default, which
+    // pushed the container taller than the fixed-size filter IconButton
+    // beside it (P.S. also zero this to keep the row's height deterministic).
+    paddingVertical: 0,
     color: c.text,
     fontFamily: FONTS.body,
   },

@@ -5,16 +5,16 @@
  */
 
 export const COLORS = {
-  // Dragon identity — deep dark + sky blue glass
+  // Dragon identity · deep dark + sky blue glass
   background: '#131313',      // deep black base (AmbientBackground draws over it)
   // Translucent surfaces: cards read as panels over the ambient gradient
-  // instead of flat gray boxes. Keep alphas low — they stack.
+  // instead of flat gray boxes. Keep alphas low · they stack.
   surface: 'rgba(255,255,255,0.05)',
   surfaceHigh: 'rgba(255,255,255,0.10)',
   surfaceHighest: 'rgba(255,255,255,0.15)',
   surfaceOpaque: '#1C1B1B',   // for sheets/modals that must not show through
   border: 'rgba(255,255,255,0.09)',
-  primary: '#38BDF8',         // sky blue — primary actions ONLY
+  primary: '#38BDF8',         // sky blue · primary actions ONLY
   onPrimary: '#090909',       // text on primary
   text: '#FFFFFF',
   textSecondary: '#E5E2E1',   // on-surface
@@ -48,7 +48,7 @@ export const FONTS = {
   headingBold: 'Montserrat_800ExtraBold',
   headingMedium: 'Montserrat_600SemiBold',
   // Inter for body: full Cyrillic coverage and the closest Google font to
-  // SF Pro — Roboto Condensed read as default-Android.
+  // SF Pro · Roboto Condensed read as default-Android.
   body: 'Inter_400Regular',
   bodyMedium: 'Inter_500Medium',
   bodySemiBold: 'Inter_600SemiBold',
@@ -58,7 +58,7 @@ export const FONTS = {
   medium: 'Inter_500Medium',
   bold: 'Montserrat_700Bold',
   light: 'Inter_400Regular',
-  sizes: { xs: 12, sm: 14, md: 16, lg: 18, xl: 20, xxl: 24, xxxl: 32, hero: 40 },
+  sizes: { xxs: 10, xs: 12, sm: 14, md: 16, lg: 18, xl: 20, xxl: 24, display: 26, stat: 30, xxxl: 32, hero: 40 },
   weights: { light: '300', regular: '400', medium: '500', semibold: '600', bold: '700' },
 };
 
@@ -86,9 +86,14 @@ export const BORDER_RADIUS = {
   md: 8,
   lg: 12,
   xl: 16,
+  card: 20,
   xxl: 24,
+  sheet: 28,
   full: 9999,
 };
+
+/** Single disabled treatment for every pressable (U30). */
+export const DISABLED_OPACITY = 0.5;
 
 // Shadow Presets
 export const SHADOWS = {

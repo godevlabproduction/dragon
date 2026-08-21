@@ -1,10 +1,11 @@
 /**
- * Home layout model — the ordered, show/hide-able set of dashboard cards.
+ * Home layout model · the ordered, show/hide-able set of dashboard cards.
  * Pure logic only (no components) so hooks and the edit screen can share it.
  */
 
 export type HomeCardKey =
   | 'workout'
+  | 'weeklygoal'
   | 'calories'
   | 'hydration'
   | 'macros'
@@ -23,6 +24,7 @@ export interface HomeLayoutItem {
 /** Canonical order + default visibility for a brand-new user (or null layout). */
 export const DEFAULT_HOME_LAYOUT: HomeLayoutItem[] = [
   { key: 'workout', visible: true },
+  { key: 'weeklygoal', visible: true },
   { key: 'calories', visible: true },
   { key: 'hydration', visible: true },
   { key: 'macros', visible: true },
@@ -40,8 +42,9 @@ const ALL_KEYS = DEFAULT_HOME_LAYOUT.map(i => i.key);
  * Resolve a stored layout into a complete, valid, ordered list:
  * - drop entries whose key is no longer a real card,
  * - keep the saved order for known keys,
- * - append any card missing from the saved layout as hidden (so cards added
- *   in a future release are discoverable in edit mode without a migration).
+ * - append any card missing from the saved layout with its default visibility
+ *   (so cards added in a future release show up · or are at least
+ *   discoverable in edit mode · without a migration).
  */
 export const resolveLayout = (saved: unknown): HomeLayoutItem[] => {
   if (!Array.isArray(saved)) return [...DEFAULT_HOME_LAYOUT];
@@ -57,7 +60,7 @@ export const resolveLayout = (saved: unknown): HomeLayoutItem[] => {
   }
 
   for (const item of DEFAULT_HOME_LAYOUT) {
-    if (!seen.has(item.key)) resolved.push({ key: item.key, visible: false });
+    if (!seen.has(item.key)) resolved.push({ key: item.key, visible: item.visible });
   }
 
   return resolved;

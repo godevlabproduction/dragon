@@ -1,33 +1,19 @@
 /**
- * MeasurementsCard — glass card on the Progress screen showing the 7 body
+ * MeasurementsCard · glass card on the Progress screen showing the 7 body
  * measurement rows (cm). Tapping a row with >=2 non-null entries expands an
  * inline TrendLineChart with a share-to-coach/friend entry point; only one
- * row is expanded at a time. Adding measurements is premium-gated at the DB
- * level (RLS 42501 on `body_measurements`), surfaced here as an upgrade
- * prompt for free users.
+ * row is expanded at a time.
  */
 
 import React, { useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Alert,
-} from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { ChevronDown, ChevronRight, Share2, Plus } from 'lucide-react-native';
-import { GlassSheet } from '../ui/Glass';
 import { TrendLineChart } from '../ui';
-import { ShareSheet } from '../social/ShareSheet';
-import { Button, Input, ErrorMessage } from '../common';
 import { useMeasurements, MEASUREMENT_FIELDS, MeasurementKey } from '../../hooks/useMeasurements';
 import { ShareCard } from '../../types/cards';
 import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
+import { formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -37,21 +23,24 @@ interface Props {
 }
 
 const formatCm = (v: number | null | undefined): string =>
-  v != null ? `${v.toLocaleString('mk-MK')} см` : '—';
+  v != null ? `${formatNumberMK(v)} см` : '-';
 
 export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) => {
-  const navigation = useNavigation();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { entries, latest, addMeasurement } = useMeasurements(userId);
+  const navigation = useNavigation();
+  const { entries, latest, refetch } = useMeasurements(userId);
+
+  // The add-measurements screen is a separate hook instance (new stack
+  // screen, not this component) · refetch whenever this card's screen
+  // regains focus so a just-saved measurement shows up without a remount.
+  useFocusEffect(
+    React.useCallback(() => {
+      refetch();
+    }, [refetch])
+  );
 
   const [expandedKey, setExpandedKey] = useState<MeasurementKey | null>(null);
-  const [modalVisible, setModalVisible] = useState(false);
-  const [inputs, setInputs] = useState<Partial<Record<MeasurementKey, string>>>({});
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [shareCard, setShareCard] = useState<ShareCard | null>(null);
-  const [shareVisible, setShareVisible] = useState(false);
 
   const rows = useMemo(
     () =>
@@ -70,62 +59,6 @@ export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) 
     [entries, latest]
   );
 
-  const openAddModal = () => {
-    const prefilled: Partial<Record<MeasurementKey, string>> = {};
-    MEASUREMENT_FIELDS.forEach((f) => {
-      const v = latest ? (latest[f.key] as number | null) : null;
-      if (v != null) prefilled[f.key] = String(v).replace('.', ',');
-    });
-    setInputs(prefilled);
-    setFormError(null);
-    setModalVisible(true);
-  };
-
-  const closeAddModal = () => {
-    setModalVisible(false);
-    setInputs({});
-    setFormError(null);
-  };
-
-  const handleSave = async () => {
-    const values: Partial<Record<MeasurementKey, number>> = {};
-    for (const field of MEASUREMENT_FIELDS) {
-      const raw = inputs[field.key];
-      if (!raw || !raw.trim()) continue;
-      // users type '92,5' — normalize the decimal comma to a dot before Number()
-      const normalized = raw.trim().replace(',', '.');
-      const num = Number(normalized);
-      if (Number.isFinite(num) && num > 0) {
-        values[field.key] = num;
-      }
-    }
-    if (Object.keys(values).length === 0) {
-      setFormError('Внесете барем едно мерење.');
-      return;
-    }
-
-    setFormError(null);
-    setSaving(true);
-    const result = await addMeasurement(values);
-    setSaving(false);
-
-    if (result.success) {
-      closeAddModal();
-      return;
-    }
-
-    if (result.code === '42501') {
-      closeAddModal();
-      Alert.alert('Премиум функција', 'Мерењата се дел од премиум.', [
-        { text: 'Откажи', style: 'cancel' },
-        { text: 'Види понуда', onPress: () => navigation.navigate('Upgrade' as never) },
-      ]);
-      return;
-    }
-
-    setFormError(result.error ?? 'Неуспешно зачувување.');
-  };
-
   const toggleRow = (key: MeasurementKey, expandable: boolean) => {
     if (!expandable) return;
     setExpandedKey((prev) => (prev === key ? null : key));
@@ -141,8 +74,7 @@ export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) 
       value_cm: row.latestValue,
       delta_cm: first != null ? Number((row.latestValue - first).toFixed(1)) : null,
     };
-    setShareCard(card);
-    setShareVisible(true);
+    (navigation as any).navigate('ShareCard', { card });
   };
 
   return (
@@ -150,7 +82,11 @@ export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) 
       <View style={styles.headerRow}>
         <Text style={styles.title}>Мерења</Text>
         {!readOnly && (
-          <TouchableOpacity style={styles.addButton} onPress={openAddModal} activeOpacity={0.85}>
+          <TouchableOpacity
+            style={styles.addButton}
+            onPress={() => navigation.navigate('AddMeasurements' as never)}
+            activeOpacity={0.85}
+          >
             <Plus size={16} color={colors.onPrimary} />
             <Text style={styles.addButtonText}>Додади мерења</Text>
           </TouchableOpacity>
@@ -189,7 +125,7 @@ export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) 
                       { color: row.delta < 0 ? colors.primaryLight : colors.textSecondary },
                     ]}
                   >
-                    {row.delta < 0 ? '↓' : '↑'} {Math.abs(row.delta).toLocaleString('mk-MK')} см
+                    {row.delta < 0 ? '↓' : '↑'} {formatNumberMK(Math.abs(row.delta))} см
                   </Text>
                 )}
               </View>
@@ -215,33 +151,6 @@ export const MeasurementsCard: React.FC<Props> = ({ userId, readOnly = false }) 
           </View>
         );
       })}
-
-      <Modal visible={modalVisible} animationType="slide" transparent onRequestClose={closeAddModal}>
-        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <GlassSheet style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Додади мерења</Text>
-            <ScrollView keyboardShouldPersistTaps="handled" style={styles.modalScroll}>
-              {MEASUREMENT_FIELDS.map((field) => (
-                <Input
-                  key={field.key}
-                  label={`${field.label} (см)`}
-                  value={inputs[field.key] ?? ''}
-                  onChangeText={(text) => setInputs((prev) => ({ ...prev, [field.key]: text }))}
-                  placeholder="пр. 92,5"
-                  keyboardType="decimal-pad"
-                />
-              ))}
-            </ScrollView>
-
-            {formError && <ErrorMessage message={formError} />}
-
-            <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} />
-            <Button title="Откажи" onPress={closeAddModal} variant="outline" fullWidth style={styles.cancelButton} />
-          </GlassSheet>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      <ShareSheet visible={shareVisible} card={shareCard} onClose={() => setShareVisible(false)} />
     </View>
   );
 };

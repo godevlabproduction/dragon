@@ -1,5 +1,5 @@
 /**
- * WeightCard ('weight') — latest body weight, the delta since the oldest
+ * WeightCard ('weight') · latest body weight, the delta since the oldest
  * logged entry, and a mini weight trend chart. Taps through to Progress.
  */
 
@@ -9,15 +9,20 @@ import { useNavigation } from '@react-navigation/native';
 import { Scale } from 'lucide-react-native';
 import { TrendLineChart } from '../../ui';
 import { useProgress } from '../../../hooks/useProgress';
+import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
+import { formatNumberMK } from '../../../utils/formatters';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const WeightCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { entries, latestEntry } = useProgress();
+  const { entries, latestEntry, refetch } = useProgress();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+
+  // Weight logged on Progress must show up when Home refocuses.
+  useFocusRefetch(refetch, 5_000);
 
   // entries come back date DESC; the chart wants ascending points.
   const points = useMemo(
@@ -35,9 +40,7 @@ export const WeightCard: React.FC = () => {
   const deltaLabel =
     delta === null || Math.abs(delta) < 0.05
       ? null
-      : `${delta > 0 ? '+' : '−'}${Math.abs(delta).toLocaleString('mk-MK', {
-          maximumFractionDigits: 1,
-        })} кг`;
+      : `${delta > 0 ? '+' : '−'}${formatNumberMK(Math.abs(delta), 1)} кг`;
 
   return (
     <TouchableOpacity
@@ -64,11 +67,11 @@ export const WeightCard: React.FC = () => {
         minimumFontScale={0.65}
       >
         {latestEntry
-          ? `${latestEntry.weight_kg.toLocaleString('mk-MK', { maximumFractionDigits: 1 })} кг`
+          ? `${formatNumberMK(latestEntry.weight_kg, 1)} кг`
           : 'Нема мерења'}
       </Text>
 
-      {points.length >= 2 ? (
+      {points.length >= 1 ? (
         <View style={styles.chart}>
           <TrendLineChart points={points} unit="кг" height={100} />
         </View>
@@ -105,7 +108,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     fontFamily: FONTS.bodyBold,
   },
   value: {
-    fontSize: 26,
+    fontSize: FONTS.sizes.display,
     fontFamily: FONTS.headingBold,
     color: c.text,
     letterSpacing: -0.5,

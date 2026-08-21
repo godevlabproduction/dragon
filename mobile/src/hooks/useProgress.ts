@@ -3,10 +3,11 @@
  * Track weight and progress entries
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabase';
 import { ProgressEntry } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
+import { localDateString } from '../utils/formatters';
 
 export const useProgress = () => {
   const { user } = useAuthContext();
@@ -15,13 +16,8 @@ export const useProgress = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user) {
-      fetchProgressEntries();
-    }
-  }, [user]);
-
-  const fetchProgressEntries = async () => {
+  // Memoized so focus-refetch consumers (home cards) get a stable callback.
+  const fetchProgressEntries = useCallback(async () => {
     if (!user) return;
 
     try {
@@ -33,7 +29,7 @@ export const useProgress = () => {
         .select('*')
         .eq('user_id', user.id)
         .order('date', { ascending: false })
-        .limit(90);
+        .limit(365);
 
       if (fetchError) throw fetchError;
 
@@ -45,22 +41,33 @@ export const useProgress = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
 
-  const addProgressEntry = async (weight: number, notes?: string) => {
+  useEffect(() => {
+    if (user) {
+      fetchProgressEntries();
+    }
+  }, [user, fetchProgressEntries]);
+
+  const addProgressEntry = async (weight: number, notes?: string, date?: string) => {
     if (!user) return { success: false, error: 'Not authenticated' };
 
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const targetDate = date ?? localDateString();
 
+      // One entry per user per day (unique user_id+date) · re-logging the same
+      // day updates it instead of failing with 23505.
       const { data, error: insertError } = await supabase
         .from('progress_entries')
-        .insert({
-          user_id: user.id,
-          date: today,
-          weight_kg: weight,
-          notes,
-        })
+        .upsert(
+          {
+            user_id: user.id,
+            date: targetDate,
+            weight_kg: weight,
+            notes,
+          },
+          { onConflict: 'user_id,date' },
+        )
         .select()
         .single();
 
@@ -74,12 +81,30 @@ export const useProgress = () => {
     }
   };
 
+  const deleteProgressEntry = async (id: string) => {
+    if (!user) return { success: false, error: 'Not authenticated' };
+    try {
+      const { error: deleteError } = await supabase
+        .from('progress_entries')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', user.id);
+      if (deleteError) throw deleteError;
+      await fetchProgressEntries();
+      return { success: true };
+    } catch (err: any) {
+      console.error('❌ Error deleting progress entry:', err);
+      return { success: false, error: err.message };
+    }
+  };
+
   return {
     entries,
     latestEntry,
     loading,
     error,
     addEntry: addProgressEntry,
+    deleteEntry: deleteProgressEntry,
     refetch: fetchProgressEntries,
   };
 };

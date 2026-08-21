@@ -8,7 +8,7 @@
  * - Cache management
  */
 
-import React, { createContext, useState, useEffect, useContext, ReactNode } from 'react';
+import React, { createContext, useState, useEffect, useContext, useMemo, useCallback, useRef, ReactNode } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import * as offlineService from '../services/offline';
 import { PendingActionType } from '../services/offline';
@@ -31,12 +31,16 @@ export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
+  // Refs so the mount-once listeners never act on stale state (P17).
+  const isSyncingRef = useRef(false);
+  const pendingCountRef = useRef(0);
+  useEffect(() => { isSyncingRef.current = isSyncing; }, [isSyncing]);
+  useEffect(() => { pendingCountRef.current = pendingCount; }, [pendingCount]);
 
   useEffect(() => {
     // Setup network listener
-    const unsubscribe = offlineService.setupNetworkListener(async () => {
-      console.log('🌐 Back online, auto-syncing...');
-      await syncNow();
+    const unsubscribe = offlineService.setupNetworkListener(() => {
+      void syncNow();
     });
 
     // Initial network check
@@ -74,26 +78,9 @@ export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   };
 
-  // Queue an action for offline sync
-  const queueAction = async (type: PendingActionType, payload: any): Promise<void> => {
-    try {
-      await offlineService.queueOfflineAction(type, payload);
-      setPendingCount(prev => prev + 1);
-      console.log(`📥 Action queued: ${type}, total pending: ${pendingCount + 1}`);
-
-      // Try to sync immediately if online
-      const online = await offlineService.isOnline();
-      if (online && !isSyncing) {
-        await syncNow();
-      }
-    } catch (error) {
-      console.error('❌ Error queuing action:', error);
-    }
-  };
-
   // Sync pending actions now
-  const syncNow = async (): Promise<{ synced: number; failed: number }> => {
-    if (isSyncing) {
+  const syncNow = useCallback(async (): Promise<{ synced: number; failed: number }> => {
+    if (isSyncingRef.current) {
       console.log('⏳ Already syncing, skipping...');
       return { synced: 0, failed: 0 };
     }
@@ -110,30 +97,44 @@ export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children })
       return result;
     } catch (error) {
       console.error('❌ Sync error:', error);
-      return { synced: 0, failed: pendingCount };
+      return { synced: 0, failed: pendingCountRef.current };
     } finally {
       setIsSyncing(false);
     }
-  };
+  }, []);
+
+  // Queue an action for offline sync
+  const queueAction = useCallback(async (type: PendingActionType, payload: any): Promise<void> => {
+    try {
+      await offlineService.queueOfflineAction(type, payload);
+      setPendingCount(prev => prev + 1);
+      console.log(`📥 Action queued: ${type}, total pending: ${pendingCount + 1}`);
+
+      // Try to sync immediately if online
+      const online = await offlineService.isOnline();
+      if (online && !isSyncingRef.current) {
+        await syncNow();
+      }
+    } catch (error) {
+      console.error('❌ Error queuing action:', error);
+    }
+  }, [syncNow]);
 
   // Clear all cached data
-  const clearCache = async (): Promise<void> => {
+  const clearCache = useCallback(async (): Promise<void> => {
     try {
       await offlineService.clearCache();
       console.log('🗑️ Cache cleared');
     } catch (error) {
       console.error('❌ Error clearing cache:', error);
     }
-  };
+  }, []);
 
-  const value: OfflineContextType = {
-    isOnline,
-    isSyncing,
-    pendingCount,
-    queueAction,
-    syncNow,
-    clearCache,
-  };
+  // Memoized so pendingCount/isSyncing churn doesn't rebuild the value shape (P6).
+  const value: OfflineContextType = useMemo(
+    () => ({ isOnline, isSyncing, pendingCount, queueAction, syncNow, clearCache }),
+    [isOnline, isSyncing, pendingCount, queueAction, syncNow, clearCache]
+  );
 
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 };

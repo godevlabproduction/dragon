@@ -1,12 +1,12 @@
 -- ============================================================
--- DRAGON / PERSONAL TRAINER APP — FULL SETUP (NEW PROJECT)
+-- DRAGON / PERSONAL TRAINER APP. FULL SETUP (NEW PROJECT)
 -- ============================================================
 -- Consolidates 001_initial_schema + 002_nutrition_hydration,
 -- plus fixes and additions for the fresh Supabase project:
 --   * SECURITY DEFINER helpers (is_trainer / user_tier) so the
 --     profiles policies can't hit RLS recursion
 --   * INSERT policy on profiles (the app creates its own profile
---     row at signup — see mobile/src/services/auth.ts ensureProfile)
+--     row at signup. see mobile/src/services/auth.ts ensureProfile)
 --   * exercises.video_url column (Cloudflare R2 hosted videos);
 --     youtube_url kept as fallback
 --   * progress-photos storage bucket + policies
@@ -22,7 +22,7 @@
 
 
 -- ████████████████████████████████████████████████████████████
--- PART A — SCHEMA, POLICIES, STORAGE  (run first)
+-- PART A. SCHEMA, POLICIES, STORAGE  (run first)
 -- ████████████████████████████████████████████████████████████
 
 -- Extensions
@@ -770,7 +770,7 @@ USING (
 
 
 -- ████████████████████████████████████████████████████████████
--- PART B — TRAINER ACCOUNT + STARTER EXERCISES
+-- PART B. TRAINER ACCOUNT + STARTER EXERCISES
 -- ████████████████████████████████████████████████████████████
 -- BEFORE RUNNING:
 --   1. Create the trainer's user: Dashboard → Authentication →
@@ -800,7 +800,7 @@ BEGIN
         subscription_status = 'active';
 
   -- Starter exercises (free tier sees these; max 20 per app limit).
-  -- video_url is NULL until videos are uploaded to Cloudflare R2 —
+  -- video_url is NULL until videos are uploaded to Cloudflare R2 -
   -- youtube_url holds a placeholder that MUST be replaced with
   -- Dragan's real video links.
   INSERT INTO exercises (name_en, name_mk, description_mk, muscle_groups, difficulty, youtube_url, is_starter_exercise, created_by)

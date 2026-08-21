@@ -103,7 +103,7 @@ const OTPScreen: React.FC = () => {
       const result = await verifyOTP(email, otpCode);
 
       if (result.success) {
-        // Session is set — the auth listener swaps to the main navigator.
+        // Session is set · the auth listener swaps to the main navigator.
       } else {
         Alert.alert(
           'Грешка',

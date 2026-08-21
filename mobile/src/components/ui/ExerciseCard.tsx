@@ -33,6 +33,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({ exercise,
           <Image
             source={{ uri: exercise.thumbnail_url }}
             style={[styles.image, locked && styles.imageLocked]}
+            cachePolicy="memory-disk"
+            recyclingKey={exercise.id}
           />
         ) : (
           <View style={[styles.image, styles.imagePlaceholder]}>

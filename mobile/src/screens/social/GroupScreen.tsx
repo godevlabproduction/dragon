@@ -1,17 +1,18 @@
 /**
- * GroupScreen — one group's feed with composer (members + trainer can post).
+ * GroupScreen · one group's feed with composer (members + trainer can post).
  */
 
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { ArrowLeft, PenSquare, Settings2 } from 'lucide-react-native';
-import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
+import { ArrowLeft, PenSquare, Settings2, Users } from 'lucide-react-native';
+import { ScreenContainer, ScreenErrorBoundary, SkeletonCards } from '../../components/ui';
 import { PostCard } from '../../components/social/PostCard';
-import { PostComposer } from '../../components/social/PostComposer';
 import Avatar from '../../components/common/Avatar';
+import EmptyState from '../../components/common/EmptyState';
 import { useFeed, useGroups } from '../../hooks/useFeed';
 import { useAuthContext } from '../../contexts/AuthContext';
+import { useToast } from '../../components/common/Toast';
 import { PublicProfile } from '../../types/social';
 import { RootStackParamList } from '../../navigation/types';
 import { FONTS } from '../../utils/constants';
@@ -26,18 +27,42 @@ const GroupContent: React.FC = () => {
   const { posts, loading, error, refetch, createPost, toggleLike, deletePost } = useFeed(groupId);
   const { fetchMembers } = useGroups();
   const [members, setMembers] = useState<PublicProfile[]>([]);
-  const [composerOpen, setComposerOpen] = useState(false);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const toast = useToast();
 
   const isTrainer = Boolean(profile?.is_trainer);
 
   useEffect(() => {
-    fetchMembers(groupId).then(setMembers);
+    fetchMembers(groupId).then(setMembers).catch(() => setMembers([]));
   }, [groupId]);
 
+  // Stable handlers so React.memo(PostCard) actually skips re-renders (P18).
+  const openComments = React.useCallback(
+    (post: any) => navigation.navigate('Comments', { postId: post.id }),
+    [navigation]
+  );
+  const openProfile = React.useCallback(
+    (post: any) => navigation.navigate('MiniProfile', { userId: post.author_id }),
+    [navigation]
+  );
+  const onDeletePost = React.useCallback((post: any) => deletePost(post.id), [deletePost]);
+  const renderPost = React.useCallback(
+    ({ item }: { item: any }) => (
+      <PostCard
+        post={item}
+        canDelete={item.author_id === user?.id || isTrainer}
+        onToggleLike={toggleLike}
+        onOpenComments={openComments}
+        onOpenProfile={openProfile}
+        onDelete={onDeletePost}
+      />
+    ),
+    [user?.id, isTrainer, toggleLike, openComments, openProfile, onDeletePost]
+  );
+
   return (
-    <ScreenContainer loading={loading && !posts.length} error={error} onRetry={refetch} scrollable={false} hasDock={false}>
+    <ScreenContainer error={error} onRetry={refetch} scrollable={false} hasDock={false}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ArrowLeft size={22} color={colors.text} />
@@ -92,38 +117,39 @@ const GroupContent: React.FC = () => {
           ) : null
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Нема објави во групата</Text>
-            <Text style={styles.emptySubtitle}>Биди прв — сподели го твојот напредок.</Text>
-          </View>
+          loading ? (
+            <SkeletonCards count={3} />
+          ) : (
+            <EmptyState
+              iconElement={<Users size={30} color={colors.textMuted} />}
+              title="Нема објави во групата"
+              description="Биди прв · сподели го твојот напредок."
+            />
+          )
         }
-        renderItem={({ item }) => (
-          <PostCard
-            post={item}
-            canDelete={item.author_id === user?.id || isTrainer}
-            onToggleLike={() => toggleLike(item)}
-            onOpenComments={() => navigation.navigate('Comments', { postId: item.id })}
-            onOpenProfile={() => navigation.navigate('MiniProfile', { userId: item.author_id })}
-            onDelete={() => deletePost(item.id)}
-          />
-        )}
+        renderItem={renderPost}
       />
 
       <TouchableOpacity
         style={styles.fab}
-        onPress={() => setComposerOpen(true)}
+        onPress={() =>
+          navigation.navigate('ComposePost', {
+            title: `Објава во ${groupName}`,
+            onSubmit: async (opts: any) => {
+              const res = await createPost({ ...opts, groupId });
+              // Client posts go into the trainer's approval queue.
+              if (res.success && !isTrainer) {
+                toast.success('Објавата е испратена на одобрување кај тренерот');
+              }
+              return res;
+            },
+          })
+        }
         activeOpacity={0.85}
         accessibilityLabel="Нова објава"
       >
         <PenSquare size={22} color={colors.onPrimary} />
       </TouchableOpacity>
-
-      <PostComposer
-        visible={composerOpen}
-        title={`Објава во ${groupName}`}
-        onClose={() => setComposerOpen(false)}
-        onSubmit={opts => createPost({ ...opts, groupId })}
-      />
     </ScreenContainer>
   );
 };

@@ -5,13 +5,15 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "jsEngine": "hermes",
     "splash": {
       "image": "./assets/adaptive-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#0E1826"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.dragonfitness.app",
       "buildNumber": "1.0.0",
       "infoPlist": {
@@ -24,17 +26,44 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0E1826"
-      }
+      },
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
     },
     "plugins": [
       "expo-notifications",
-      "expo-video"
+      "expo-video",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Дозволете пристап до микрофонот за да снимате гласовни пораки."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Дозволете пристап до галеријата за да прикачите слика.",
+          "cameraPermission": "Дозволете пристап до камерата за да снимите слика."
+        }
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "icon": "./assets/icon.png",
     "extra": {
       "eas": {
         "projectId": "201631f2-df2f-4a81-a738-fd1414c566d9"
       }
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/201631f2-df2f-4a81-a738-fd1414c566d9"
     }
   }
 }

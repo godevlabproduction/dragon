@@ -1,4 +1,4 @@
--- DRAGON — foods seed (built-in MK foods, per 100 g). Re-runnable.
+-- DRAGON. foods seed (built-in MK foods, per 100 g). Re-runnable.
 INSERT INTO foods (name_mk, category, kcal_per_100, protein_per_100, carbs_per_100, fat_per_100) VALUES
 -- месо и риба
 ('Пилешки гради','месо и риба',165,31,0,3.6),

@@ -1,5 +1,5 @@
 /**
- * useGamification — streak / XP / achievement stats via the
+ * useGamification · streak / XP / achievement stats via the
  * get_gamification RPC. Pass a userId to view someone else's stats
  * (returns null unless they share progress or the caller is the trainer).
  */

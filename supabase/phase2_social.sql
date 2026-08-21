@@ -1,5 +1,5 @@
 -- ============================================================
--- DRAGON — PHASE 2: SOCIAL LAYER
+-- DRAGON. PHASE 2: SOCIAL LAYER
 -- ============================================================
 -- Friends + friend DMs, coach public feed, groups with posts /
 -- likes / comments, activity notifications, public mini-profiles.
@@ -378,7 +378,7 @@ ON notifications FOR DELETE
 USING (user_id = auth.uid());
 
 -- ============================================================
--- NOTIFICATION TRIGGERS (SECURITY DEFINER — bypass RLS to write)
+-- NOTIFICATION TRIGGERS (SECURITY DEFINER. bypass RLS to write)
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.notify_friend_request()
