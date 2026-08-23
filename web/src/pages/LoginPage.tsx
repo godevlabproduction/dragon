@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, MailCheck } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { Button, Field } from '../components/ui';
@@ -14,9 +14,19 @@ import './LoginPage.css';
 
 type Step = 'email' | 'code';
 
+// Only ever a same-origin, in-app path (e.g. "/delete-account") · never an
+// absolute/external URL, so an attacker can't turn ?next= into an open redirect.
+const isSafeNext = (value: string | null): value is string =>
+  !!value && value.startsWith('/') && !value.startsWith('//');
+
 const LoginPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { session, requestOtp, verifyOtp } = useAuth();
+
+  const nextParam = searchParams.get('next');
+  const redirectTo = isSafeNext(nextParam) ? nextParam : '/dashboard';
+  const isAccountFlow = redirectTo !== '/dashboard';
 
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -25,8 +35,8 @@ const LoginPage = () => {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (session) navigate('/dashboard', { replace: true });
-  }, [session, navigate]);
+    if (session) navigate(redirectTo, { replace: true });
+  }, [session, navigate, redirectTo]);
 
   const handleRequest = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,7 +58,7 @@ const LoginPage = () => {
     const res = await verifyOtp(email, code);
     setSubmitting(false);
     if (res.success) {
-      navigate('/dashboard', { replace: true });
+      navigate(redirectTo, { replace: true });
     } else {
       setError(res.error || 'Неточен или истечен код.');
     }
@@ -65,7 +75,7 @@ const LoginPage = () => {
         {step === 'email' ? (
           <>
             <div className="login__head">
-              <h1 className="login__title">Тренерски панел</h1>
+              <h1 className="login__title">{isAccountFlow ? 'Најава на сметка' : 'Тренерски панел'}</h1>
               <p className="login__subtitle">
                 Внеси ја твојата е-пошта за да добиеш код за најава.
               </p>
@@ -95,7 +105,9 @@ const LoginPage = () => {
               </div>
               <h1 className="login__title">Внеси го кодот</h1>
               <p className="login__subtitle">
-                Ако <strong>{email}</strong> е тренерска сметка, испративме 6-цифрен код.
+                {isAccountFlow
+                  ? <>Ако <strong>{email}</strong> е регистрирана сметка, испративме 6-цифрен код.</>
+                  : <>Ако <strong>{email}</strong> е тренерска сметка, испративме 6-цифрен код.</>}
               </p>
             </div>
             <form className="login__form" onSubmit={handleVerify}>
@@ -129,7 +141,7 @@ const LoginPage = () => {
           </>
         )}
       </div>
-      <p className="login__foot">Пристап само за тренери</p>
+      <p className="login__foot">{isAccountFlow ? 'Најава со е-поштата на твојата сметка' : 'Пристап само за тренери'}</p>
     </div>
   );
 };

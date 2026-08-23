@@ -36,12 +36,12 @@ const SelfDeleteSection = () => {
         <h2 style={{ ...h2Style, marginTop: 0 }}>Delete it yourself · Избриши сам/а</h2>
         <p>
           Signed-in users can delete their account instantly from this page.{' '}
-          <a href="/login" style={linkStyle}>Sign in with your account email</a> (a one-time code is sent
+          <a href="/login?next=/delete-account" style={linkStyle}>Sign in with your account email</a> (a one-time code is sent
           to it) and return here.
         </p>
         <p>
           Ако си најавен/а, профилот се брише веднаш од оваа страница.{' '}
-          <a href="/login" style={linkStyle}>Најави се</a> со е-поштата на профилот и врати се тука.
+          <a href="/login?next=/delete-account" style={linkStyle}>Најави се</a> со е-поштата на профилот и врати се тука.
         </p>
       </section>
     );
