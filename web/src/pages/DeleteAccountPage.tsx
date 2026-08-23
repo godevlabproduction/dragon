@@ -3,10 +3,10 @@
  *
  * The explanation below stays readable for store reviewers without a session.
  * When the visitor is signed in (OTP), an in-page action calls the
- * `delete_own_account` RPC, signs out, and shows a done state.
+ * delete-own-account Edge Function, signs out, and shows a done state.
  */
 
-import { useState, type CSSProperties } from 'react';
+import { useState, useRef, type CSSProperties } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { toUserMessage } from '../lib/errors';
@@ -19,6 +19,11 @@ const SelfDeleteSection = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  // Synchronous guard against a double-click firing twice before the `busy`
+  // state re-render disables the button — React state updates aren't
+  // applied until the next render, so two clicks in the same tick could
+  // both pass a `busy` check that reads stale state.
+  const submittingRef = useRef(false);
 
   if (done) {
     return (
@@ -48,19 +53,26 @@ const SelfDeleteSection = () => {
   }
 
   const onDelete = async () => {
-    if (typed.trim().toUpperCase() !== CONFIRM_WORD || busy) return;
+    if (typed.trim().toUpperCase() !== CONFIRM_WORD || submittingRef.current) return;
+    submittingRef.current = true;
     setBusy(true);
     setError('');
-    const { error: rpcError } = await supabase.rpc('delete_own_account');
-    if (rpcError) {
-      if (import.meta.env.DEV) console.error('delete_own_account:', rpcError.message);
-      setError(toUserMessage(rpcError, 'Бришењето не успеа. Обиди се повторно или прати email.'));
+    try {
+      const { error: fnError } = await supabase.functions.invoke('delete-own-account', { method: 'POST' });
+      if (fnError) {
+        if (import.meta.env.DEV) console.error('delete-own-account:', fnError.message);
+        setError(toUserMessage(fnError, 'Бришењето не успеа. Обиди се повторно или прати email.'));
+        return;
+      }
+      await signOut();
+      setDone(true);
+    } catch (err) {
+      if (import.meta.env.DEV) console.error('delete-own-account: unexpected', err);
+      setError(toUserMessage(err, 'Бришењето не успеа. Обиди се повторно или прати email.'));
+    } finally {
+      submittingRef.current = false;
       setBusy(false);
-      return;
     }
-    await signOut();
-    setBusy(false);
-    setDone(true);
   };
 
   return (
