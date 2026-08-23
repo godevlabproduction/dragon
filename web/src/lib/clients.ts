@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 
 /* ------------------------------------------------------------------ *
  * Types (kept local so this file stays self-contained)
@@ -344,7 +345,7 @@ export const useClients = () => {
         }))
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Грешка при вчитување на клиентите.';
+      const message = toUserMessage(err, 'Грешка при вчитување на клиентите.');
       console.error('❌ useClients:', message);
       setError(message);
     } finally {
@@ -605,7 +606,7 @@ export const useClientDetail = (clientId: string) => {
           .limit(120),
         supabase
           .from('body_measurements')
-          .select('*')
+          .select('id, user_id, date, chest_cm, waist_cm, hips_cm, left_arm_cm, right_arm_cm, left_leg_cm, right_leg_cm, created_at')
           .eq('user_id', clientId)
           .order('date', { ascending: false })
           .limit(30),
@@ -651,7 +652,7 @@ export const useClientDetail = (clientId: string) => {
         nutritionLog,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Грешка при вчитување на клиентот.';
+      const message = toUserMessage(err, 'Грешка при вчитување на клиентот.');
       console.error('❌ useClientDetail:', message);
       setError(message);
     } finally {
@@ -750,7 +751,7 @@ export const assignProgram = async (
 
     return { success: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Не успеа доделувањето на програмата.';
+    const message = toUserMessage(err, 'Не успеа доделувањето на програмата.');
     return { success: false, error: message };
   }
 };
@@ -772,7 +773,7 @@ export const removeClientProgram = async (clientId: string, programId: string): 
     if (error) throw error;
     return { success: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Не успеа отстранувањето на програмата.';
+    const message = toUserMessage(err, 'Не успеа отстранувањето на програмата.');
     return { success: false, error: message };
   }
 };
@@ -788,12 +789,12 @@ export const assignMealPlan = async (
     .update({ is_active: false })
     .eq('user_id', clientId)
     .eq('is_active', true);
-  if (deactivateError) return { success: false, error: deactivateError.message };
+  if (deactivateError) return { success: false, error: toUserMessage(deactivateError) };
 
   const { error } = await supabase
     .from('meal_plan_assignments')
     .insert({ plan_id: planId, user_id: clientId, assigned_by: assignedBy });
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 };
 
 export const unassignMealPlan = async (clientId: string): Promise<Result> => {
@@ -802,10 +803,10 @@ export const unassignMealPlan = async (clientId: string): Promise<Result> => {
     .update({ is_active: false })
     .eq('user_id', clientId)
     .eq('is_active', true);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 };
 
 export const saveCoachNote = async (planId: string, notes: string): Promise<Result> => {
   const { error } = await supabase.from('weekly_plans').update({ coach_notes: notes }).eq('id', planId);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 };

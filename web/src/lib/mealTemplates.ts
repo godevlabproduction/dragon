@@ -9,6 +9,7 @@
  */
 
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 
 export interface MealComponent {
   food_id: string | null; // null = a one-off ingredient not in the foods table
@@ -31,6 +32,9 @@ export interface MealTemplate {
   components: MealComponent[];
   prep_notes: string | null;
   image_url: string | null;
+  /** Freeform label ("Пред тренинг" etc.) grouping the client-facing Food
+   * tab's library into sub-sections. See migrations/023_personal_recipes.sql. */
+  category: string | null;
   created_at: string;
 }
 
@@ -43,6 +47,7 @@ export interface MealTemplateInput {
   components: MealComponent[];
   prep_notes: string | null;
   image_url: string | null;
+  category?: string | null;
 }
 
 interface MutationResult {
@@ -53,7 +58,7 @@ interface MutationResult {
 export async function listMealTemplates(): Promise<MealTemplate[]> {
   const { data } = await supabase
     .from('meal_templates')
-    .select('*')
+    .select('id, created_by, name, calories, protein_g, carbs_g, fat_g, components, prep_notes, image_url, category, created_at, updated_at')
     .order('name');
   return (data ?? []) as MealTemplate[];
 }
@@ -74,10 +79,11 @@ export async function createMealTemplate(
       components: input.components,
       prep_notes: input.prep_notes,
       image_url: input.image_url,
+      category: input.category?.trim() || null,
     })
     .select()
     .single();
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: toUserMessage(error) };
   return { success: true, meal: data as MealTemplate };
 }
 
@@ -96,13 +102,14 @@ export async function updateMealTemplate(
       components: patch.components,
       prep_notes: patch.prep_notes,
       image_url: patch.image_url,
+      category: patch.category?.trim() || null,
       updated_at: new Date().toISOString(),
     })
     .eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function deleteMealTemplate(id: string): Promise<MutationResult> {
   const { error } = await supabase.from('meal_templates').delete().eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }

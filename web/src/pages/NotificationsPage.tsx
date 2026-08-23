@@ -9,6 +9,7 @@ import { Bell, Heart, MessageSquare, UserPlus, CheckCheck, Megaphone, Users } fr
 import { Card, Button, EmptyState, Spinner, useToast } from '../components/ui';
 import { useNotifications, type AppNotification, type NotificationActor } from '../lib/notifications';
 import './NotificationsPage.css';
+import { safeImageSrc } from '../lib/safeUrl';
 
 const initials = (name: string) =>
   name.split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
@@ -107,7 +108,7 @@ const NotificationsPage = () => {
             {notifications.map((n) => (
               <div key={n.id} className={`notif ${n.read ? '' : 'is-unread'}`}>
                 <span className="avatar-circle" aria-hidden>
-                  {n.actor?.avatar_url ? <img src={n.actor.avatar_url} alt="" /> : initials(actorName(n.actor))}
+                  {safeImageSrc(n.actor?.avatar_url) ? <img src={safeImageSrc(n.actor?.avatar_url)!} alt="" /> : initials(actorName(n.actor))}
                 </span>
                 <div className="notif__body">
                   <div className="notif__text">

@@ -118,3 +118,13 @@ export interface Message {
   read_at?: string;
   created_at: string;
 }
+
+export interface CoachStory {
+  id: string;
+  trainer_id: string;
+  hero_photo_url: string | null;
+  bio: string | null;
+  achievements: string[];
+  quotes: string[];
+  updated_at: string;
+}

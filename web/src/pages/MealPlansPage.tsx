@@ -80,6 +80,7 @@ import {
 } from '../lib/mealTemplates';
 import { useAuth } from '../contexts/AuthContext';
 import './MealPlansPage.css';
+import { safeImageSrc } from '../lib/safeUrl';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const num = (v: string) => Number(v.trim().replace(',', '.'));
@@ -375,12 +376,13 @@ function DraggableMeal({
       {...attributes}
     >
       <GripVertical size={13} className="mp-meal__grip" />
-      {meal.image_url ? <img src={meal.image_url} alt="" className="mp-meal__thumb" /> : null}
+      {safeImageSrc(meal.image_url) ? <img src={safeImageSrc(meal.image_url)!} alt="" className="mp-meal__thumb" /> : null}
       <div className="mp-meal__body">
         <div className="mp-meal__name">{meal.name}</div>
         <div className="mp-meal__meta">
           {meal.calories} кал · {meal.components.length}{' '}
           {meal.components.length === 1 ? 'состојка' : 'состојки'}
+          {meal.category ? ` · ${meal.category}` : ''}
         </div>
       </div>
     </div>
@@ -401,6 +403,7 @@ function MealsSidebar() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [prepNotes, setPrepNotes] = useState('');
+  const [category, setCategory] = useState('');
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imgPct, setImgPct] = useState<number | null>(null);
   const [components, setComponents] = useState<MealComponent[]>([]);
@@ -449,6 +452,7 @@ function MealsSidebar() {
     setEditingId(null);
     setName('');
     setPrepNotes('');
+    setCategory('');
     setImageUrl(null);
     setComponents([]);
     resetPicker();
@@ -458,6 +462,7 @@ function MealsSidebar() {
     setEditingId(m.id);
     setName(m.name);
     setPrepNotes(m.prep_notes ?? '');
+    setCategory(m.category ?? '');
     setImageUrl(m.image_url ?? null);
     setComponents(m.components ?? []);
     resetPicker();
@@ -604,6 +609,7 @@ function MealsSidebar() {
       fat_g: round1(totals.f),
       components,
       prep_notes: prepNotes.trim() || null,
+      category: category.trim() || null,
       image_url: imageUrl,
     };
     if (editingId) {
@@ -701,6 +707,15 @@ function MealsSidebar() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="пр. Пилешко со ориз"
+            />
+          </label>
+
+          <label className="mp-field">
+            <span className="mp-field__label">Категорија</span>
+            <Input
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="незадолжително · пр. Пред тренинг — групира во библиотеката на клиентите"
             />
           </label>
 
@@ -1031,6 +1046,15 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
   const [carbs, setCarbs] = useState(editItem?.carbs_g != null ? String(editItem.carbs_g) : '');
   const [fat, setFat] = useState(editItem?.fat_g != null ? String(editItem.fat_g) : '');
   const [notes, setNotes] = useState(editItem?.notes ?? '');
+  // Bug (22 Aug 2026): this editor never had a field for prep_notes (the
+  // coach's actual cooking instructions) — only "Белешка" (the separate,
+  // short `notes` column). prep_notes only ever got set as a byproduct of
+  // dragging a saved meal template into a slot (that flow copies it
+  // correctly); once an item existed, neither this editor nor its mobile
+  // equivalent could show or edit it again. Confirmed live: the "BETI"
+  // plan's items have real prep_notes in the DB that this form was
+  // silently unable to surface.
+  const [prepNotes, setPrepNotes] = useState(editItem?.prep_notes ?? '');
 
   // food search
   const [query, setQuery] = useState('');
@@ -1082,6 +1106,7 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
     setCarbs('');
     setFat('');
     setNotes('');
+    setPrepNotes('');
     setError(null);
   };
   const clearFood = () => {
@@ -1118,6 +1143,7 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
       carbs_g: c ?? null,
       fat_g: f ?? null,
       notes: notes.trim() || null,
+      prep_notes: prepNotes.trim() || null,
     };
     const res = editItem
       ? await onUpdate(editItem.id, payload)
@@ -1193,6 +1219,15 @@ function MealEditor({ planId, weekday, slot, editItem, onAdd, onUpdate, onClose 
           <label className="mp-field">
             <span className="mp-field__label">Белешка</span>
             <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="незадолжително" />
+          </label>
+          <label className="mp-field">
+            <span className="mp-field__label">Начин на подготовка</span>
+            <Textarea
+              value={prepNotes}
+              onChange={(e) => setPrepNotes(e.target.value)}
+              placeholder="незадолжително · чекори за подготовка на оброкот"
+              rows={3}
+            />
           </label>
         </>
       ) : (

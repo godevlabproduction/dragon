@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 import { useAuth } from '../contexts/AuthContext';
 
 export interface CoachPost {
@@ -74,7 +75,7 @@ export const useCoachFeed = () => {
       setPosts((data ?? []) as CoachPost[]);
     } catch (err: any) {
       console.error('Грешка при вчитување на феедот:', err.message);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -96,7 +97,7 @@ export const useCoachFeed = () => {
       });
       if (insertError) {
         console.error('Грешка при објавување:', insertError.message);
-        return { success: false, error: insertError.message };
+        return { success: false, error: toUserMessage(insertError) };
       }
       await fetchPosts();
       return { success: true };
@@ -106,7 +107,7 @@ export const useCoachFeed = () => {
 
   const deletePost = useCallback(async (postId: string): Promise<Result> => {
     const { error: delError } = await supabase.from('posts').delete().eq('id', postId);
-    if (delError) return { success: false, error: delError.message };
+    if (delError) return { success: false, error: toUserMessage(delError) };
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     return { success: true };
   }, []);
@@ -165,7 +166,7 @@ export const usePendingPosts = () => {
       );
     } catch (err: any) {
       console.error('Грешка при вчитување на објавите за одобрување:', err.message);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -183,7 +184,7 @@ export const usePendingPosts = () => {
       .select('id');
     // `.select()` exposes silent RLS misses · 0 rows means nothing changed.
     if (updError || !data?.length) {
-      return { success: false, error: updError?.message ?? 'Ажурирањето не е дозволено.' };
+      return { success: false, error: toUserMessage(updError, 'Ажурирањето не е дозволено.') };
     }
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     return { success: true };
@@ -191,7 +192,7 @@ export const usePendingPosts = () => {
 
   const rejectPost = useCallback(async (postId: string): Promise<Result> => {
     const { error: delError } = await supabase.from('posts').delete().eq('id', postId);
-    if (delError) return { success: false, error: delError.message };
+    if (delError) return { success: false, error: toUserMessage(delError) };
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     return { success: true };
   }, []);
@@ -231,7 +232,7 @@ export const useGroups = () => {
       setGroups(rows.map((g) => ({ ...g, member_count: counts[g.id] || 0 })));
     } catch (err: any) {
       console.error('Грешка при вчитување на групите:', err.message);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -248,7 +249,7 @@ export const useGroups = () => {
       const { error: insertError } = await supabase
         .from('groups')
         .insert({ name: trimmed, description: description?.trim() || null, created_by: coachId });
-      if (insertError) return { success: false, error: insertError.message };
+      if (insertError) return { success: false, error: toUserMessage(insertError) };
       await fetchGroups();
       return { success: true };
     },
@@ -258,7 +259,7 @@ export const useGroups = () => {
   const deleteGroup = useCallback(
     async (groupId: string): Promise<Result> => {
       const { error: delError } = await supabase.from('groups').delete().eq('id', groupId);
-      if (delError) return { success: false, error: delError.message };
+      if (delError) return { success: false, error: toUserMessage(delError) };
       setGroups((prev) => prev.filter((g) => g.id !== groupId));
       return { success: true };
     },
@@ -278,7 +279,7 @@ export const useGroups = () => {
   const addMember = useCallback(
     async (groupId: string, userId: string): Promise<Result> => {
       const { error: insErr } = await supabase.from('group_members').insert({ group_id: groupId, user_id: userId });
-      if (insErr && insErr.code !== '23505') return { success: false, error: insErr.message };
+      if (insErr && insErr.code !== '23505') return { success: false, error: toUserMessage(insErr) };
       await fetchGroups();
       return { success: true };
     },
@@ -292,7 +293,7 @@ export const useGroups = () => {
         .delete()
         .eq('group_id', groupId)
         .eq('user_id', userId);
-      if (delErr) return { success: false, error: delErr.message };
+      if (delErr) return { success: false, error: toUserMessage(delErr) };
       await fetchGroups();
       return { success: true };
     },

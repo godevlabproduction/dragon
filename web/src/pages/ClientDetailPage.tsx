@@ -63,6 +63,7 @@ import {
   type CurrentWeeklyPlan,
 } from '../lib/clients';
 import { PROGRAM_DAYS } from '../lib/programs';
+import { safeImageSrc } from '../lib/safeUrl';
 
 const displayName = (c: ClientRow | null): string =>
   c ? c.full_name?.trim() || c.username : 'Клиент';
@@ -945,9 +946,9 @@ const ClientDetailPage = () => {
                   background: 'var(--color-surface-alt)',
                 }}
               >
-                {photo.signedUrl ? (
+                {safeImageSrc(photo.signedUrl) ? (
                   <img
-                    src={photo.signedUrl}
+                    src={safeImageSrc(photo.signedUrl)!}
                     alt={photoTypeLabel(photo.photo_type)}
                     style={{ width: '100%', aspectRatio: '3 / 4', objectFit: 'cover', display: 'block' }}
                   />

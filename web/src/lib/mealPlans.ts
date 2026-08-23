@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 import { useAuth } from '../contexts/AuthContext';
 
 export type MealSlot = 'појадок' | 'ручек' | 'ужина' | 'вечера';
@@ -85,8 +86,8 @@ export const useMealPlanBuilder = () => {
   const refetch = useCallback(async () => {
     setLoading(true);
     const [{ data: planRows }, { data: itemRows }] = await Promise.all([
-      supabase.from('meal_plans').select('*').order('created_at', { ascending: false }),
-      supabase.from('meal_plan_items').select('*').order('weekday').order('sort_order'),
+      supabase.from('meal_plans').select('id, name, description, created_by, created_at, updated_at').order('created_at', { ascending: false }),
+      supabase.from('meal_plan_items').select('id, plan_id, weekday, slot, name, calories, protein_g, carbs_g, fat_g, notes, prep_notes, image_url, sort_order, created_at').order('weekday').order('sort_order'),
     ]);
     setPlans((planRows ?? []) as MealPlan[]);
     setItems((itemRows ?? []) as MealPlanItem[]);
@@ -108,19 +109,19 @@ export const useMealPlanBuilder = () => {
       .from('meal_plans')
       .insert({ name: name.trim(), created_by: userId });
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   const renamePlan = async (id: string, name: string): Promise<MutationResult> => {
     const { error } = await supabase.from('meal_plans').update({ name: name.trim() }).eq('id', id);
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   const deletePlan = async (id: string): Promise<MutationResult> => {
     const { error } = await supabase.from('meal_plans').delete().eq('id', id);
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   const addItem = async (input: AddItemInput): Promise<MutationResult> => {
@@ -144,7 +145,7 @@ export const useMealPlanBuilder = () => {
       sort_order,
     });
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   const updateItem = async (
@@ -153,13 +154,13 @@ export const useMealPlanBuilder = () => {
   ): Promise<MutationResult> => {
     const { error } = await supabase.from('meal_plan_items').update(patch).eq('id', id);
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   const deleteItem = async (id: string): Promise<MutationResult> => {
     const { error } = await supabase.from('meal_plan_items').delete().eq('id', id);
     if (!error) await refetch();
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   /** Replace every item of `toWeekday` with a copy of `fromWeekday`'s items. */
@@ -180,7 +181,7 @@ export const useMealPlanBuilder = () => {
       );
       if (error) {
         await refetch();
-        return { success: false, error: error.message };
+        return { success: false, error: toUserMessage(error) };
       }
     }
     await refetch();
@@ -202,7 +203,7 @@ export const useMealPlanBuilder = () => {
         .eq('weekday', wd);
       if (deleteError) {
         await refetch();
-        return { success: false, error: deleteError.message };
+        return { success: false, error: toUserMessage(deleteError) };
       }
       if (source.length) {
         const { error: insertError } = await supabase.from('meal_plan_items').insert(
@@ -210,7 +211,7 @@ export const useMealPlanBuilder = () => {
         );
         if (insertError) {
           await refetch();
-          return { success: false, error: insertError.message };
+          return { success: false, error: toUserMessage(insertError) };
         }
       }
     }
@@ -232,7 +233,7 @@ export const useMealPlanBuilder = () => {
       .select('id')
       .single();
     if (createError || !created) {
-      return { success: false, error: createError?.message ?? 'Не успеа копирањето.' };
+      return { success: false, error: toUserMessage(createError, 'Не успеа копирањето.') };
     }
     const sourceItems = itemsFor(planId);
     if (sourceItems.length) {
@@ -244,7 +245,7 @@ export const useMealPlanBuilder = () => {
       );
       if (copyError) {
         await refetch();
-        return { success: false, planId: created.id as string, error: copyError.message };
+        return { success: false, planId: created.id as string, error: toUserMessage(copyError) };
       }
     }
     await refetch();
@@ -259,13 +260,13 @@ export const useMealPlanBuilder = () => {
       .update({ is_active: false })
       .eq('user_id', targetUserId)
       .eq('is_active', true);
-    if (deactivateError) return { success: false, error: deactivateError.message };
+    if (deactivateError) return { success: false, error: toUserMessage(deactivateError) };
     const { error } = await supabase.from('meal_plan_assignments').insert({
       plan_id: planId,
       user_id: targetUserId,
       assigned_by: userId,
     });
-    return { success: !error, error: error?.message };
+    return { success: !error, error: toUserMessage(error) };
   };
 
   /** Assign a plan to many clients at once. */
@@ -281,13 +282,13 @@ export const useMealPlanBuilder = () => {
         .update({ is_active: false })
         .eq('user_id', targetUserId)
         .eq('is_active', true);
-      if (deactivateError) return { success: false, assigned, error: deactivateError.message };
+      if (deactivateError) return { success: false, assigned, error: toUserMessage(deactivateError) };
       const { error } = await supabase.from('meal_plan_assignments').insert({
         plan_id: planId,
         user_id: targetUserId,
         assigned_by: userId,
       });
-      if (error) return { success: false, assigned, error: error.message };
+      if (error) return { success: false, assigned, error: toUserMessage(error) };
       assigned += 1;
     }
     return { success: true, assigned };

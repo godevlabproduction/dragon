@@ -16,6 +16,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../services/supabase';
 import type { Profile } from '../types/database';
+import { toUserMessage } from '../lib/errors';
 
 interface OtpResult {
   success: boolean;
@@ -32,6 +33,10 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/** Rate limiting is the one request-step failure worth surfacing: it is not address-specific. */
+const isRateLimit = (err: { code?: string; status?: number; message?: string }) =>
+  err.code === 'over_email_send_rate_limit' || err.status === 429 || /rate limit/i.test(err.message ?? '');
 
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
@@ -54,7 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('*')
+          .select('id, email, username, full_name, avatar_url, is_trainer, subscription_tier, subscription_status, gender, birth_date, fitness_goal, experience_level, created_at, updated_at')
           .eq('id', userId)
           .maybeSingle();
 
@@ -123,7 +128,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: email.trim(),
       options: { shouldCreateUser: false },
     });
-    if (error) return { success: false, error: error.message };
+    // Neutral outcome regardless of whether the address exists · an
+    // unknown-email error must not be distinguishable from success
+    // (account enumeration). The real reason is logged in dev only.
+    if (error) {
+      if (import.meta.env.DEV) console.warn('requestOtp:', error.message);
+      if (isRateLimit(error)) return { success: false, error: toUserMessage(error) };
+    }
     return { success: true };
   };
 
@@ -133,7 +144,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       token: token.trim(),
       type: 'email',
     });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error, 'Неточен или истечен код.') };
     return { success: true };
   };
 

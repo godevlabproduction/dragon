@@ -37,7 +37,7 @@ const LoginPage = () => {
     if (res.success) {
       setStep('code');
     } else {
-      setError(res.error || 'Не можевме да го испратиме кодот. Обиди се повторно.');
+      setError(res.error || 'Обиди се повторно за малку.');
     }
   };
 
@@ -95,7 +95,7 @@ const LoginPage = () => {
               </div>
               <h1 className="login__title">Внеси го кодот</h1>
               <p className="login__subtitle">
-                Испративме 6-цифрен код на <strong>{email}</strong>.
+                Ако <strong>{email}</strong> е тренерска сметка, испративме 6-цифрен код.
               </p>
             </div>
             <form className="login__form" onSubmit={handleVerify}>

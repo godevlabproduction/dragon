@@ -8,6 +8,7 @@
  */
 
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 
 export interface Food {
   id: string;
@@ -32,7 +33,7 @@ export async function searchFoods(query: string, limit = 20): Promise<Food[]> {
   if (q.length < 2) return [];
   const { data } = await supabase
     .from('foods')
-    .select('*')
+    .select('id, name_mk, category, kcal_per_100, protein_per_100, carbs_per_100, fat_per_100, created_by, created_at')
     .ilike('name_mk', `%${q}%`)
     .order('name_mk')
     .limit(limit);
@@ -41,7 +42,7 @@ export async function searchFoods(query: string, limit = 20): Promise<Food[]> {
 
 /** Full catalogue (or the trainer's own foods first). Used by the Foods manager. */
 export async function listFoods(): Promise<Food[]> {
-  const { data } = await supabase.from('foods').select('*').order('name_mk');
+  const { data } = await supabase.from('foods').select('id, name_mk, category, kcal_per_100, protein_per_100, carbs_per_100, fat_per_100, created_by, created_at').order('name_mk');
   return (data ?? []) as Food[];
 }
 
@@ -71,7 +72,7 @@ export async function createFood(
     })
     .select()
     .single();
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: toUserMessage(error) };
   return { success: true, food: data as Food };
 }
 
@@ -87,10 +88,10 @@ export async function updateFood(id: string, patch: FoodInput): Promise<Mutation
       fat_per_100: patch.fat_per_100,
     })
     .eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function deleteFood(id: string): Promise<MutationResult> {
   const { error } = await supabase.from('foods').delete().eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }

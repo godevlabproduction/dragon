@@ -10,6 +10,7 @@
  */
 
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
 
@@ -91,7 +92,7 @@ export const dayLabel = (day: number) =>
 export async function listPrograms(): Promise<Program[]> {
   const { data } = await supabase
     .from('programs')
-    .select('*')
+    .select('id, name, description, duration_weeks, days_per_week, difficulty, is_starter, created_by, created_at')
     .order('created_at', { ascending: false });
   return (data ?? []) as Program[];
 }
@@ -122,7 +123,7 @@ export async function createProgram(
     })
     .select()
     .single();
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: toUserMessage(error) };
   return { success: true, program: data as Program };
 }
 
@@ -134,12 +135,12 @@ export async function updateProgram(
   if (typeof patch.name === 'string') next.name = patch.name.trim();
   if ('description' in patch) next.description = patch.description?.toString().trim() || null;
   const { error } = await supabase.from('programs').update(next).eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function deleteProgram(id: string): Promise<MutationResult> {
   const { error } = await supabase.from('programs').delete().eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 /**
@@ -153,11 +154,11 @@ export async function duplicateProgram(
 ): Promise<MutationResult & { program?: Program }> {
   const { data: source, error: srcErr } = await supabase
     .from('programs')
-    .select('*')
+    .select('id, name, description, duration_weeks, days_per_week, difficulty, is_starter, created_by, created_at')
     .eq('id', programId)
     .single();
   if (srcErr || !source) {
-    return { success: false, error: srcErr?.message ?? 'Програмата не е пронајдена.' };
+    return { success: false, error: toUserMessage(srcErr, 'Програмата не е пронајдена.') };
   }
   const src = source as Program;
   const { data: created, error: createErr } = await supabase
@@ -174,7 +175,7 @@ export async function duplicateProgram(
     .select()
     .single();
   if (createErr || !created) {
-    return { success: false, error: createErr?.message ?? 'Не успеа копирањето.' };
+    return { success: false, error: toUserMessage(createErr, 'Не успеа копирањето.') };
   }
   const newProgram = created as Program;
 
@@ -194,7 +195,7 @@ export async function duplicateProgram(
       .select('id')
       .single();
     if (wErr || !newWorkout) {
-      return { success: false, program: newProgram, error: wErr?.message ?? 'Не успеа копирањето.' };
+      return { success: false, program: newProgram, error: toUserMessage(wErr, 'Не успеа копирањето.') };
     }
     if (w.workout_exercises.length) {
       const { error: exErr } = await supabase.from('workout_exercises').insert(
@@ -209,7 +210,7 @@ export async function duplicateProgram(
         })),
       );
       if (exErr) {
-        return { success: false, program: newProgram, error: exErr.message };
+        return { success: false, program: newProgram, error: toUserMessage(exErr) };
       }
     }
   }
@@ -263,7 +264,7 @@ export async function ensureDayWorkout(
     .contains('day_numbers', [dayNumber])
     .limit(1)
     .maybeSingle();
-  if (findErr) return { success: false, error: findErr.message };
+  if (findErr) return { success: false, error: toUserMessage(findErr) };
   if (existing) return { success: true, workoutId: (existing as { id: string }).id };
 
   const { data: created, error: createErr } = await supabase
@@ -277,7 +278,7 @@ export async function ensureDayWorkout(
     .select('id')
     .single();
   if (createErr || !created) {
-    return { success: false, error: createErr?.message ?? 'Не успеа креирањето на денот.' };
+    return { success: false, error: toUserMessage(createErr, 'Не успеа креирањето на денот.') };
   }
   return { success: true, workoutId: (created as { id: string }).id };
 }
@@ -294,7 +295,7 @@ export async function setWorkoutDays(
     .from('workouts')
     .update({ day_numbers: dayNumbers.length ? [...dayNumbers].sort((a, b) => a - b) : null })
     .eq('id', workoutId);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 /**
@@ -342,7 +343,7 @@ export async function addWorkout(
     estimated_duration_minutes: input.estimated_duration_minutes ?? null,
     created_by: createdBy,
   });
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 /**
@@ -367,7 +368,7 @@ export async function duplicateWorkout(
     .select()
     .single();
   if (createErr || !created) {
-    return { success: false, error: createErr?.message ?? 'Не успеа копирањето.' };
+    return { success: false, error: toUserMessage(createErr, 'Не успеа копирањето.') };
   }
   const newWorkout = created as Workout;
 
@@ -384,7 +385,7 @@ export async function duplicateWorkout(
       })),
     );
     if (exErr) {
-      return { success: false, workout: newWorkout, error: exErr.message };
+      return { success: false, workout: newWorkout, error: toUserMessage(exErr) };
     }
   }
   return { success: true, workout: newWorkout };
@@ -402,12 +403,12 @@ export async function updateWorkout(
       estimated_duration_minutes: patch.estimated_duration_minutes ?? null,
     })
     .eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function deleteWorkout(id: string): Promise<MutationResult> {
   const { error } = await supabase.from('workouts').delete().eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 // -------------------------- Workout exercises --------------------------
@@ -416,7 +417,7 @@ export async function deleteWorkout(id: string): Promise<MutationResult> {
 export async function listExercises(): Promise<Exercise[]> {
   const { data } = await supabase
     .from('exercises')
-    .select('*')
+    .select('id, name_en, name_mk, description_mk, instructions_mk, muscle_groups, target, equipment, difficulty, youtube_url, video_url, video_url_male, video_url_female, thumbnail_url, is_starter_exercise, created_by, created_at')
     .order('name_mk', { ascending: true });
   return (data ?? []) as Exercise[];
 }
@@ -443,7 +444,7 @@ export async function addWorkoutExercise(
     rest_seconds: fields.rest_seconds,
     notes: fields.notes?.trim() || null,
   });
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function updateWorkoutExercise(
@@ -459,12 +460,12 @@ export async function updateWorkoutExercise(
       notes: fields.notes?.trim() || null,
     })
     .eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 export async function removeWorkoutExercise(id: string): Promise<MutationResult> {
   const { error } = await supabase.from('workout_exercises').delete().eq('id', id);
-  return { success: !error, error: error?.message };
+  return { success: !error, error: toUserMessage(error) };
 }
 
 /**
@@ -483,7 +484,7 @@ export async function reorderWorkoutExercises(
       .from('workout_exercises')
       .update({ order_index: u.order_index })
       .eq('id', u.id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
   }
   return { success: true };
 }

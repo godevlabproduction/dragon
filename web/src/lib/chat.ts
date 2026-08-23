@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 import { useAuth } from '../contexts/AuthContext';
 
 /** Structured share-card attachment (messages.card JSONB). Mirrors mobile. */
@@ -34,6 +35,10 @@ export type ShareCard =
   | { type: 'measurement'; v: 1; label: string; value_cm: number; delta_cm: number | null }
   | { type: 'photo_compare'; v: 1; before_url: string; before_date: string; after_url: string; after_date: string }
   | { type: 'badge'; v: 1; badge_id: string };
+
+/** Explicit column list · keeps new message columns out of the browser until reviewed. */
+const MESSAGE_COLUMNS =
+  'id, conversation_id, sender_id, recipient_id, content, image_url, media_url, media_type, media_meta, card, read_at, created_at';
 
 export interface ChatMessage {
   id: string;
@@ -122,7 +127,7 @@ export const useConversations = () => {
       );
     } catch (err: any) {
       console.error('Грешка при вчитување на разговорите:', err.message);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -169,63 +174,84 @@ export const useThread = (conversationId: string | null) => {
   const [error, setError] = useState<string | null>(null);
   const recipientRef = useRef<string | null>(null);
 
+  // Ownership gate · true only once the conversation row has been loaded and
+  // its trainer_id matches the signed-in coach. Send/markRead refuse until then,
+  // and the realtime tail is only opened for owned conversations.
+  const [owned, setOwned] = useState(false);
+
   useEffect(() => {
-    if (!conversationId) {
+    if (!conversationId || !coachId) {
       setMessages([]);
+      setOwned(false);
+      recipientRef.current = null;
       return;
     }
     let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
     setLoading(true);
     setError(null);
+    setOwned(false);
+    recipientRef.current = null;
 
     const load = async () => {
-      // Resolve the client (recipient) for this conversation.
+      // Resolve the client (recipient) for this conversation and verify the
+      // coach actually owns it · RLS alone does not scope this per trainer.
       const { data: conv } = await supabase
         .from('conversations')
         .select('user_id, trainer_id')
         .eq('id', conversationId)
-        .single();
-      recipientRef.current = conv?.user_id ?? null;
+        .maybeSingle();
+      if (!active) return;
+
+      if (!conv || conv.trainer_id !== coachId) {
+        if (import.meta.env.DEV) console.warn('useThread: conversation not owned by this coach', conversationId);
+        setMessages([]);
+        setOwned(false);
+        setLoading(false);
+        return;
+      }
+      recipientRef.current = conv.user_id;
+      setOwned(true);
 
       const { data, error: fetchError } = await supabase
         .from('messages')
-        .select('*')
+        .select(MESSAGE_COLUMNS)
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: true })
         .limit(200);
 
       if (!active) return;
       if (fetchError) {
-        setError(fetchError.message);
+        setError(toUserMessage(fetchError));
       } else {
         setMessages((data ?? []) as ChatMessage[]);
       }
       setLoading(false);
+
+      channel = supabase
+        .channel(`thread:${conversationId}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },
+          (payload) => {
+            const msg = payload.new as ChatMessage;
+            setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          }
+        )
+        .subscribe();
     };
     void load();
 
-    const channel = supabase
-      .channel(`thread:${conversationId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },
-        (payload) => {
-          const msg = payload.new as ChatMessage;
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        }
-      )
-      .subscribe();
-
     return () => {
       active = false;
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, [conversationId, coachId]);
 
   const send = useCallback(
     async (content: string): Promise<{ success: boolean; error?: string }> => {
       const text = content.trim();
-      if (!coachId || !conversationId || !recipientRef.current || !text) {
+      if (!owned || !coachId || !conversationId || !recipientRef.current || !text) {
         return { success: false, error: 'Недостасуваат податоци.' };
       }
       const { data, error: sendError } = await supabase
@@ -241,13 +267,13 @@ export const useThread = (conversationId: string | null) => {
 
       if (sendError) {
         console.error('Грешка при праќање:', sendError.message);
-        return { success: false, error: sendError.message };
+        return { success: false, error: toUserMessage(sendError) };
       }
       // Optimistic append (realtime echo is de-duped by id).
       setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data as ChatMessage]));
       return { success: true };
     },
-    [coachId, conversationId]
+    [owned, coachId, conversationId]
   );
 
   // Send an uploaded media attachment (audio / image / video), optional caption.
@@ -256,7 +282,7 @@ export const useThread = (conversationId: string | null) => {
       media: { media_url: string; media_type: 'image' | 'audio' | 'video'; media_meta?: Record<string, unknown> },
       caption?: string,
     ): Promise<{ success: boolean; error?: string }> => {
-      if (!coachId || !conversationId || !recipientRef.current) {
+      if (!owned || !coachId || !conversationId || !recipientRef.current) {
         return { success: false, error: 'Недостасуваат податоци.' };
       }
       const { data, error: sendError } = await supabase
@@ -274,24 +300,28 @@ export const useThread = (conversationId: string | null) => {
         .single();
       if (sendError) {
         console.error('Грешка при праќање медиум:', sendError.message);
-        return { success: false, error: sendError.message };
+        return { success: false, error: toUserMessage(sendError) };
       }
       setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data as ChatMessage]));
       return { success: true };
     },
-    [coachId, conversationId],
+    [owned, coachId, conversationId],
   );
 
   const markRead = useCallback(async () => {
-    if (!conversationId || !coachId) return;
-    await supabase.from('conversations').update({ unread_count_trainer: 0 }).eq('id', conversationId);
+    if (!owned || !conversationId || !coachId) return;
+    await supabase
+      .from('conversations')
+      .update({ unread_count_trainer: 0 })
+      .eq('id', conversationId)
+      .eq('trainer_id', coachId);
     await supabase
       .from('messages')
       .update({ read_at: new Date().toISOString() })
       .eq('conversation_id', conversationId)
       .eq('recipient_id', coachId)
       .is('read_at', null);
-  }, [conversationId, coachId]);
+  }, [owned, conversationId, coachId]);
 
-  return { messages, loading, error, send, sendMedia, markRead };
+  return { messages, loading, error, owned, send, sendMedia, markRead };
 };

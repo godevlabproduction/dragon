@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
+import { toUserMessage } from './errors';
 
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
 
@@ -74,12 +75,12 @@ export const useExercises = () => {
       setError(null);
       const { data, error: fetchError } = await supabase
         .from('exercises')
-        .select('*')
+        .select('id, name_en, name_mk, description_mk, instructions_mk, muscle_groups, target, equipment, difficulty, youtube_url, video_url, video_url_male, video_url_female, thumbnail_url, is_starter_exercise, created_by, created_at')
         .order('name_mk', { ascending: true });
       if (fetchError) throw fetchError;
       setExercises((data as ExerciseRow[]) ?? []);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Грешка при вчитување на вежбите.';
+      const message = toUserMessage(err, 'Грешка при вчитување на вежбите.');
       console.error('❌ useExercises:', message);
       setError(message);
     } finally {
@@ -96,7 +97,7 @@ export const useExercises = () => {
       .from('exercises')
       .insert({ ...input, youtube_url: null, created_by: createdBy });
     if (!insertError) await refetch();
-    return { success: !insertError, error: insertError?.message };
+    return { success: !insertError, error: toUserMessage(insertError) };
   };
 
   const updateExercise = async (id: string, input: ExerciseInput): Promise<Result> => {
@@ -105,7 +106,7 @@ export const useExercises = () => {
       .update({ ...input, youtube_url: null })
       .eq('id', id);
     if (!updateError) await refetch();
-    return { success: !updateError, error: updateError?.message };
+    return { success: !updateError, error: toUserMessage(updateError) };
   };
 
   const deleteExercise = async (id: string): Promise<Result> => {
@@ -115,7 +116,7 @@ export const useExercises = () => {
       const message =
         (deleteError as { code?: string }).code === '23503'
           ? 'Вежбата се користи во тренинг и не може да се избрише.'
-          : deleteError.message;
+          : toUserMessage(deleteError);
       return { success: false, error: message };
     }
     await refetch();

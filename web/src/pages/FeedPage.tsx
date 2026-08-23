@@ -20,6 +20,7 @@ import {
   type PendingPost,
 } from '../lib/feed';
 import './FeedPage.css';
+import { safeImageSrc } from '../lib/safeUrl';
 
 const dateMk = (iso: string) => new Date(iso).toLocaleDateString('mk-MK', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -43,11 +44,14 @@ async function downscaleImage(file: File, maxPx: number): Promise<File> {
 const initials = (name: string) =>
   name.split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
 
-const Avatar = ({ name, url }: { name: string; url: string | null }) => (
-  <span className="avatar-circle" aria-hidden>
-    {url ? <img src={url} alt="" /> : initials(name)}
-  </span>
-);
+const Avatar = ({ name, url }: { name: string; url: string | null }) => {
+  const src = safeImageSrc(url);
+  return (
+    <span className="avatar-circle" aria-hidden>
+      {src ? <img src={src} alt="" /> : initials(name)}
+    </span>
+  );
+};
 
 /* ----------------------- Pending approvals ----------------------- */
 
@@ -90,7 +94,7 @@ const PendingSection = () => {
               </Badge>
             </div>
             <div className="post__content">{p.content}</div>
-            {p.image_url && <img className="post__img" src={p.image_url} alt="" />}
+            {safeImageSrc(p.image_url) && <img className="post__img" src={safeImageSrc(p.image_url)!} alt="" />}
             <div className="u-row u-gap-xs" style={{ marginTop: 8 }}>
               <Button size="sm" leftIcon={<Check size={15} />} onClick={() => approve(p)}>
                 Одобри
@@ -237,7 +241,7 @@ const FeedTab = () => {
               </Button>
             </div>
             <div className="post__content">{p.content}</div>
-            {p.image_url && <img className="post__img" src={p.image_url} alt="" />}
+            {safeImageSrc(p.image_url) && <img className="post__img" src={safeImageSrc(p.image_url)!} alt="" />}
           </article>
         ))
       )}

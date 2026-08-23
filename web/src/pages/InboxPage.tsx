@@ -25,6 +25,7 @@ import { useConversations, useThread, type ConversationSummary, type ShareCard, 
 import { uploadChatMedia } from '../lib/chatMedia';
 import { useAuth } from '../contexts/AuthContext';
 import './InboxPage.css';
+import { safeImageSrc } from '../lib/safeUrl';
 
 const initials = (name: string): string =>
   name
@@ -129,16 +130,19 @@ const ShareCardSummary = ({ card }: { card: ShareCard }) => {
   }
 };
 
-const Avatar = ({ name, url }: { name: string; url: string | null }) => (
-  <span className="avatar-circle" aria-hidden>
-    {url ? <img src={url} alt="" /> : initials(name)}
-  </span>
-);
+const Avatar = ({ name, url }: { name: string; url: string | null }) => {
+  const src = safeImageSrc(url);
+  return (
+    <span className="avatar-circle" aria-hidden>
+      {src ? <img src={src} alt="" /> : initials(name)}
+    </span>
+  );
+};
 
 const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => {
   const { session } = useAuth();
   const coachId = session?.user?.id;
-  const { messages, loading, send, sendMedia, markRead } = useThread(conversation.id);
+  const { messages, loading, owned, send, sendMedia, markRead } = useThread(conversation.id);
   const toast = useToast();
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -150,11 +154,11 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
   const chunksRef = useRef<Blob[]>([]);
   const recStartRef = useRef<number>(0);
 
-  // Clear the unread counter when the thread is opened.
+  // Clear the unread counter once the thread is opened and ownership is confirmed.
   useEffect(() => {
-    if (conversation.unread_count_trainer > 0) void markRead();
+    if (owned && conversation.unread_count_trainer > 0) void markRead();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversation.id]);
+  }, [conversation.id, owned]);
 
   // Keep the view pinned to the newest message.
   useEffect(() => {
@@ -232,6 +236,12 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
       <div className="inbox__messages" ref={scrollRef}>
         {loading ? (
           <Spinner center label="Вчитување пораки" />
+        ) : !owned ? (
+          <EmptyState
+            icon={<MessageCircle size={28} />}
+            title="Нема разговори"
+            description="Разговорите со клиентите ќе се појават тука."
+          />
         ) : (
           messages.map((m: ChatMessage) => {
             const out = m.sender_id === coachId;
@@ -241,16 +251,18 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
                   <ShareCardSummary card={m.card} />
                 ) : (
                   <>
-                    {m.media_type === 'image' && m.media_url && (
-                      <img className="msg__img" src={m.media_url} alt="" />
+                    {m.media_type === 'image' && safeImageSrc(m.media_url) && (
+                      <img className="msg__img" src={safeImageSrc(m.media_url)!} alt="" />
                     )}
-                    {m.media_type === 'video' && m.media_url && (
-                      <video className="msg__video" src={m.media_url} controls preload="metadata" />
+                    {m.media_type === 'video' && safeImageSrc(m.media_url) && (
+                      <video className="msg__video" src={safeImageSrc(m.media_url)!} controls preload="metadata" />
                     )}
-                    {m.media_type === 'audio' && m.media_url && (
-                      <audio className="msg__audio" src={m.media_url} controls preload="metadata" />
+                    {m.media_type === 'audio' && safeImageSrc(m.media_url) && (
+                      <audio className="msg__audio" src={safeImageSrc(m.media_url)!} controls preload="metadata" />
                     )}
-                    {!m.media_url && m.image_url && <img className="msg__img" src={m.image_url} alt="" />}
+                    {!m.media_url && safeImageSrc(m.image_url) && (
+                      <img className="msg__img" src={safeImageSrc(m.image_url)!} alt="" />
+                    )}
                     {m.content && <div className="msg__text">{m.content}</div>}
                   </>
                 )}
@@ -302,7 +314,7 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
           aria-label="Порака"
           disabled={recording}
         />
-        <Button onClick={onSend} disabled={!draft.trim() || sending || uploading} leftIcon={<Send size={16} />}>
+        <Button onClick={onSend} disabled={!owned || !draft.trim() || sending || uploading} leftIcon={<Send size={16} />}>
           Прати
         </Button>
       </div>

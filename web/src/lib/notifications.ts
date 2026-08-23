@@ -50,7 +50,7 @@ export const useNotifications = () => {
     try {
       const { data, error } = await supabase
         .from('notifications')
-        .select('*')
+        .select('id, user_id, actor_id, type, post_id, group_id, read, created_at')
         .eq('user_id', coachId)
         .order('created_at', { ascending: false })
         .limit(100);

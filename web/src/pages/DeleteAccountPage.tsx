@@ -1,8 +1,100 @@
 /**
  * DeleteAccountPage · public, unauthenticated. Google Play "Delete account URL".
+ *
+ * The explanation below stays readable for store reviewers without a session.
+ * When the visitor is signed in (OTP), an in-page action calls the
+ * `delete_own_account` RPC, signs out, and shows a done state.
  */
 
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { supabase } from '../services/supabase';
+import { useAuth } from '../contexts/AuthContext';
+import { toUserMessage } from '../lib/errors';
+
+const CONFIRM_WORD = 'ИЗБРИШИ';
+
+const SelfDeleteSection = () => {
+  const { session, signOut } = useAuth();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+
+  if (done) {
+    return (
+      <section style={actionBoxStyle}>
+        <h2 style={{ ...h2Style, marginTop: 0 }}>Профилот е избришан</h2>
+        <p>Your account and all associated data have been permanently deleted. You can close this page.</p>
+        <p>Профилот и сите поврзани податоци се трајно избришани. Може да ја затвориш страницата.</p>
+      </section>
+    );
+  }
+
+  if (!session) {
+    return (
+      <section style={actionBoxStyle}>
+        <h2 style={{ ...h2Style, marginTop: 0 }}>Delete it yourself · Избриши сам/а</h2>
+        <p>
+          Signed-in users can delete their account instantly from this page.{' '}
+          <a href="/login" style={linkStyle}>Sign in with your account email</a> (a one-time code is sent
+          to it) and return here.
+        </p>
+        <p>
+          Ако си најавен/а, профилот се брише веднаш од оваа страница.{' '}
+          <a href="/login" style={linkStyle}>Најави се</a> со е-поштата на профилот и врати се тука.
+        </p>
+      </section>
+    );
+  }
+
+  const onDelete = async () => {
+    if (typed.trim().toUpperCase() !== CONFIRM_WORD || busy) return;
+    setBusy(true);
+    setError('');
+    const { error: rpcError } = await supabase.rpc('delete_own_account');
+    if (rpcError) {
+      if (import.meta.env.DEV) console.error('delete_own_account:', rpcError.message);
+      setError(toUserMessage(rpcError, 'Бришењето не успеа. Обиди се повторно или прати email.'));
+      setBusy(false);
+      return;
+    }
+    await signOut();
+    setBusy(false);
+    setDone(true);
+  };
+
+  return (
+    <section style={actionBoxStyle}>
+      <h2 style={{ ...h2Style, marginTop: 0 }}>Избриши го мојот профил</h2>
+      <p style={{ color: '#9aa3af' }}>
+        Најавен/а си како <strong style={{ color: '#e7eaee' }}>{session.user.email}</strong>. Бришењето е
+        трајно и не може да се врати. За потврда, напиши <strong>{CONFIRM_WORD}</strong>.
+      </p>
+      <input
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        placeholder={CONFIRM_WORD}
+        autoComplete="off"
+        spellCheck={false}
+        disabled={busy}
+        aria-label="Потврда за бришење"
+        style={inputStyle}
+      />
+      {error ? <p style={{ color: '#f87171', marginTop: 8 }}>{error}</p> : null}
+      <button
+        type="button"
+        onClick={() => void onDelete()}
+        disabled={busy || typed.trim().toUpperCase() !== CONFIRM_WORD}
+        style={{
+          ...deleteButtonStyle,
+          opacity: busy || typed.trim().toUpperCase() !== CONFIRM_WORD ? 0.5 : 1,
+        }}
+      >
+        {busy ? 'Се брише…' : 'Избриши го профилот трајно'}
+      </button>
+    </section>
+  );
+};
 
 export default function DeleteAccountPage() {
   return (
@@ -13,7 +105,9 @@ export default function DeleteAccountPage() {
           App: Dragon - Health & Fitness · Developer: Dragan Jovanov
         </p>
 
-        <h2 style={h2Style}>How to request deletion</h2>
+        <SelfDeleteSection />
+
+        <h2 style={h2Style}>How to request deletion by email</h2>
         <p>
           Send an email to{' '}
           <a href="mailto:support@draganjovanov.com" style={linkStyle}>support@draganjovanov.com</a>{' '}
@@ -93,4 +187,38 @@ const ulStyle: CSSProperties = {
 
 const linkStyle: CSSProperties = {
   color: '#38bdf8',
+};
+
+const actionBoxStyle: CSSProperties = {
+  border: '1px solid #232833',
+  borderRadius: 12,
+  padding: '20px 22px',
+  marginBottom: 8,
+  background: '#12151b',
+};
+
+const inputStyle: CSSProperties = {
+  width: '100%',
+  maxWidth: 260,
+  display: 'block',
+  padding: '10px 12px',
+  borderRadius: 8,
+  border: '1px solid #2c3340',
+  background: '#0b0d10',
+  color: '#e7eaee',
+  fontSize: 15,
+  letterSpacing: 1,
+  marginTop: 6,
+};
+
+const deleteButtonStyle: CSSProperties = {
+  marginTop: 14,
+  padding: '10px 16px',
+  borderRadius: 8,
+  border: 'none',
+  background: '#dc2626',
+  color: '#fff',
+  fontWeight: 600,
+  fontSize: 14,
+  cursor: 'pointer',
 };
