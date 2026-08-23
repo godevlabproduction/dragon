@@ -60,8 +60,22 @@ const SelfDeleteSection = () => {
     try {
       const { error: fnError } = await supabase.functions.invoke('delete-own-account', { method: 'POST' });
       if (fnError) {
-        if (import.meta.env.DEV) console.error('delete-own-account:', fnError.message);
-        setError(toUserMessage(fnError, 'Бришењето не успеа. Обиди се повторно или прати email.'));
+        // supabase-js wraps a non-2xx response in FunctionsHttpError with only a
+        // generic .message ("Edge Function returned a non-2xx status code") —
+        // the actual { error: "..." } body we send back lives on .context, the
+        // raw Response, and has to be parsed out explicitly.
+        let detail: unknown = fnError;
+        const context = (fnError as { context?: Response }).context;
+        if (context && typeof context.json === 'function') {
+          try {
+            const body = await context.json();
+            detail = { message: typeof body?.error === 'string' ? body.error : fnError.message, status: context.status };
+          } catch {
+            detail = { message: fnError.message, status: context.status };
+          }
+        }
+        console.error('delete-own-account:', detail);
+        setError(toUserMessage(detail, 'Бришењето не успеа. Обиди се повторно или прати email.'));
         return;
       }
       await signOut();
