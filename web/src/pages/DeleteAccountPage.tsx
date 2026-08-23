@@ -87,7 +87,7 @@ const SelfDeleteSection = () => {
             detail = { message: fnError.message, status: context.status };
           }
         }
-        console.error('delete-own-account:', detail);
+        if (import.meta.env.DEV) console.error('delete-own-account:', detail);
         setError(toUserMessage(detail, 'Бришењето не успеа. Обиди се повторно или прати email.'));
         return;
       }

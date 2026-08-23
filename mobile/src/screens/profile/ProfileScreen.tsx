@@ -5,7 +5,7 @@
  * real quick-stats row, account settings menu and sign-out.
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, Switch } from 'react-native';
 import {
   UserCog,
@@ -16,6 +16,8 @@ import {
   Users,
   UserPlus,
   Eye,
+  Award,
+  Trash2,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import Constants from 'expo-constants';
@@ -63,11 +65,13 @@ const ProfileContent: React.FC = () => {
   };
   const { stats } = useWorkoutStats();
   const { latestEntry } = useProgress();
+  const [deleting, setDeleting] = useState(false);
+  const deletingRef = useRef(false);
 
   // No profile yet (initial auth load) · skeleton mirrors the real layout.
   if (!profile) {
     return (
-      <ScreenContainer withHeader>
+      <ScreenContainer withHeader hasDock={false}>
         <View style={styles.header}>
           <Skeleton circle width={96} />
           <Skeleton width={150} height={20} style={{ marginTop: SPACING.md }} />
@@ -93,12 +97,74 @@ const ProfileContent: React.FC = () => {
     ]);
   };
 
+  // App Store Guideline 5.1.1(v): account creation requires an in-app path
+  // to account deletion, completed natively here (not a website redirect —
+  // draganjovanov.com/delete-account still exists as the Google Play
+  // "Delete account URL" and as a fallback, but calls the same
+  // delete-own-account Edge Function this does). Two-step destructive
+  // confirmation, then the function verifies the caller's own session,
+  // cleans up their storage objects, and deletes the account via the Auth
+  // Admin API (a plain SQL delete against auth.users isn't permitted in
+  // this project — see supabase/migrations/025).
+  const performDelete = async () => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Сесијата истече. Најави се повторно.');
+        return;
+      }
+      const { error } = await supabase.functions.invoke('delete-own-account', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (error) {
+        console.error('❌ delete-own-account:', error);
+        toast.error('Бришењето не успеа. Обиди се повторно.');
+        return;
+      }
+      await signOut();
+    } catch (err: any) {
+      console.error('❌ delete-own-account:', err);
+      toast.error('Бришењето не успеа. Обиди се повторно.');
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Бришење сметка',
+      'Ова трајно ќе ги избрише твојот профил и сите поврзани податоци (тренинзи, исхрана, фотографии, пораки). Ова не може да се врати.',
+      [
+        { text: 'Откажи', style: 'cancel' },
+        {
+          text: 'Продолжи',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Дали си сигурен/на?',
+              'Ова е последен чекор. Профилот и сите податоци ќе бидат трајно избришани.',
+              [
+                { text: 'Откажи', style: 'cancel' },
+                { text: 'Избриши трајно', style: 'destructive', onPress: () => void performDelete() },
+              ]
+            );
+          },
+        },
+      ]
+    );
+  };
+
   const initial = (profile.full_name || profile.username || '?').charAt(0).toUpperCase();
   const weightValue = latestEntry?.weight_kg != null ? String(Math.round(latestEntry.weight_kg * 10) / 10) : '-';
   const appVersion = Constants.expoConfig?.version || '1.0.0';
 
   return (
-    <ScreenContainer withHeader>
+    <ScreenContainer withHeader hasDock={false}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.avatarRing}>
@@ -146,6 +212,8 @@ const ProfileContent: React.FC = () => {
           </>
         )}
         <MenuRow icon={UserCog} label="Лични податоци" onPress={() => navigation.navigate('PersonalData' as never)} />
+        <View style={styles.divider} />
+        <MenuRow icon={Award} label="За тренерот" onPress={() => navigation.navigate('CoachStory' as never)} />
         <View style={styles.divider} />
         <MenuRow
           icon={UserPlus}
@@ -199,6 +267,18 @@ const ProfileContent: React.FC = () => {
       <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut} activeOpacity={0.8}>
         <LogOut size={20} color={colors.error} />
         <Text style={styles.signOutText}>Одјави се</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.deleteAccountButton}
+        onPress={handleDeleteAccount}
+        activeOpacity={0.7}
+        disabled={deleting}
+        accessibilityRole="button"
+        accessibilityLabel="Избриши сметка"
+      >
+        <Trash2 size={15} color={colors.textMuted} />
+        <Text style={styles.deleteAccountText}>{deleting ? 'Се брише...' : 'Избриши сметка'}</Text>
       </TouchableOpacity>
 
       <Text style={styles.versionCaption}>
@@ -407,6 +487,19 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.error,
     fontSize: FONTS.sizes.md,
     fontFamily: FONTS.headingMedium,
+  },
+  deleteAccountButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingVertical: SPACING.sm,
+    marginTop: SPACING.xs,
+  },
+  deleteAccountText: {
+    color: c.textMuted,
+    fontSize: FONTS.sizes.sm,
+    fontFamily: FONTS.body,
   },
   versionCaption: {
     textAlign: 'center',
