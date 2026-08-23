@@ -58,7 +58,20 @@ const SelfDeleteSection = () => {
     setBusy(true);
     setError('');
     try {
-      const { error: fnError } = await supabase.functions.invoke('delete-own-account', { method: 'POST' });
+      // supabase-js's SupabaseClient rebuilds a fresh FunctionsClient on every
+      // `.functions` access using only the client's static headers (the anon
+      // key) — it does NOT auto-attach the current session's access token the
+      // way `.from()`/`.rpc()` do. Without this, the Edge Function always sees
+      // an unauthenticated caller and 401s, no matter how fresh the session is.
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      if (!currentSession?.access_token) {
+        setError('Сесијата истече. Најави се повторно.');
+        return;
+      }
+      const { error: fnError } = await supabase.functions.invoke('delete-own-account', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${currentSession.access_token}` },
+      });
       if (fnError) {
         // supabase-js wraps a non-2xx response in FunctionsHttpError with only a
         // generic .message ("Edge Function returned a non-2xx status code") —
