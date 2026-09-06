@@ -18,7 +18,9 @@ import { AuthProvider } from './src/contexts/AuthContext';
 import { SubscriptionProvider } from './src/contexts/SubscriptionContext';
 import { OfflineProvider } from './src/contexts/OfflineContext';
 import { ToastProvider } from './src/components/common/Toast';
+import * as Sentry from '@sentry/react-native';
 import { ErrorBoundary, installUnhandledRejectionHandler } from './src/components/ErrorBoundary';
+import { initSentry } from './src/services/errorReporting';
 import AppNavigator from './src/navigation/AppNavigator';
 import {
   registerForPushNotifications,
@@ -29,6 +31,9 @@ import {
 import { createNavigationContainerRef } from '@react-navigation/native';
 
 export const navigationRef = createNavigationContainerRef<any>();
+
+// H4: no-op until app.json's extra.sentryDsn is filled in — see errorReporting.ts.
+initSentry();
 
 // Unhandled promise rejections warn instead of crashing (Hermes-guarded).
 installUnhandledRejectionHandler();
@@ -85,7 +90,9 @@ const App = () => {
                 while (route?.state && route.state.index != null) {
                   route = route.state.routes[route.state.index] as typeof route;
                 }
-                console.log(`🧭 Screen: ${route?.name}`, route?.params ?? '');
+                // M1: route.params (conversationId/clientId/userId, ...) is
+                // deliberately not logged — only the screen name.
+                console.log(`🧭 Screen: ${route?.name}`);
               }}
             >
               <AppNavigator />
@@ -102,4 +109,4 @@ const App = () => {
   );
 };
 
-export default App;
+export default Sentry.wrap(App);

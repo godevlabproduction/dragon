@@ -21,6 +21,7 @@ import type { AppColors } from '../../theme/palettes';
 import type { Exercise } from '../../types/database';
 import type { RootStackParamList } from '../../navigation/types';
 import { AmbientBackground } from '../../components/ui/Glass';
+import { toUserMessage } from '../../utils/errors';
 
 const DEFAULT_SETS = 4;
 const DEFAULT_REPS = '8-10';
@@ -95,7 +96,7 @@ const ExercisePickerScreen: React.FC = () => {
       setExistingCount(prev => prev + 1);
     } catch (err: any) {
       console.error('❌ Error adding workout exercise:', err);
-      toast.error(err.message || 'Не успеа додавањето на вежбата.');
+      toast.error(toUserMessage(err, 'Не успеа додавањето на вежбата.'));
     } finally {
       setAddingIds(prev => prev.filter(id => id !== exercise.id));
     }

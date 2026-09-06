@@ -3,14 +3,35 @@
  *
  * Syncs subscription events from RevenueCat to Supabase profiles table
  * Triggers: INITIAL_PURCHASE, RENEWAL, CANCELLATION, EXPIRATION
+ *
+ * D2 (21 Aug 2026): this had no check that a request actually came from
+ * RevenueCat — anyone could POST a fake INITIAL_PURCHASE event and grant
+ * any account free premium. RevenueCat signs outbound webhooks with a
+ * shared secret you set once in the RevenueCat dashboard (Project
+ * Settings → Integrations → Webhooks → "Authorization header value") and
+ * it then sends back verbatim as the Authorization header on every
+ * request — not HMAC-signed, just a bearer secret, so the check here is a
+ * constant-time string compare against REVENUECAT_WEBHOOK_SECRET (set via
+ * `supabase secrets set`). No effect today since nothing reads
+ * subscription_tier as a gate yet (deferred item, closed while already
+ * touching this file per the punch list's own note that it's near-zero
+ * marginal cost).
  */
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { corsHeaders as buildCorsHeaders } from '../_shared/cors.ts'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+// Constant-time compare so response timing can't leak how much of the
+// secret a guess got right.
+function timingSafeEqual(a: string, b: string): boolean {
+  const enc = new TextEncoder()
+  const aBytes = enc.encode(a)
+  const bBytes = enc.encode(b)
+  if (aBytes.length !== bBytes.length) return false
+  let diff = 0
+  for (let i = 0; i < aBytes.length; i++) diff |= aBytes[i] ^ bBytes[i]
+  return diff === 0
 }
 
 interface RevenueCatEvent {
@@ -25,9 +46,27 @@ interface RevenueCatEvent {
 }
 
 serve(async (req) => {
+  const corsHeaders = buildCorsHeaders(req)
   // Handle CORS preflight
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  const expectedSecret = Deno.env.get('REVENUECAT_WEBHOOK_SECRET')
+  if (!expectedSecret) {
+    console.error('REVENUECAT_WEBHOOK_SECRET is not configured — rejecting all webhook events')
+    return new Response(JSON.stringify({ error: 'webhook not configured' }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+  const authHeader = req.headers.get('Authorization') ?? ''
+  const providedSecret = authHeader.replace(/^Bearer\s+/i, '')
+  if (!timingSafeEqual(providedSecret, expectedSecret)) {
+    return new Response(JSON.stringify({ error: 'unauthorized' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
 
   try {

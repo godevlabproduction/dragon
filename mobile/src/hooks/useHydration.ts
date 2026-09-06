@@ -8,6 +8,7 @@ import { supabase } from '../services/supabase';
 import { WaterIntake } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 export const useHydration = () => {
   const { user } = useAuthContext();
@@ -39,7 +40,7 @@ export const useHydration = () => {
       setTotalMl((data || []).reduce((sum, entry) => sum + entry.amount_ml, 0));
     } catch (err: any) {
       console.error('❌ Error fetching water intake:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -69,7 +70,7 @@ export const useHydration = () => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error adding water intake:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 
@@ -95,7 +96,7 @@ export const useHydration = () => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error undoing water intake:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 

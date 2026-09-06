@@ -9,6 +9,7 @@ import { WeeklyPlanWithDays } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { startOfWeek, addWeeks } from 'date-fns';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 /**
  * @param weekOffset 0 = current week, negative = past weeks, positive = future weeks.
@@ -69,7 +70,7 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
       setWeeklyPlans(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching weekly plan:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

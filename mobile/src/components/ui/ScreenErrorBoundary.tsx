@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 interface ScreenErrorBoundaryState {
   error: Error | null;
@@ -17,7 +18,7 @@ const ErrorFallback: React.FC<{ error: Error; onReset: () => void }> = ({ error,
   return (
     <View style={styles.wrapper}>
       <Text style={styles.title}>Нешто тргна наопаку</Text>
-      <Text style={styles.message}>{error.message}</Text>
+      <Text style={styles.message}>{toUserMessage(error)}</Text>
       <TouchableOpacity style={styles.button} onPress={onReset}>
         <Text style={styles.buttonText}>Обиди се повторно</Text>
       </TouchableOpacity>

@@ -21,6 +21,7 @@ import TrainerInboxScreen from '../screens/trainer/TrainerInboxScreen';
 import ExerciseEditorScreen from '../screens/trainer/ExerciseEditorScreen';
 import ProgramBuilderScreen from '../screens/trainer/ProgramBuilderScreen';
 import MealPlanBuilderScreen from '../screens/trainer/MealPlanBuilderScreen';
+import MealTemplateLibraryScreen from '../screens/trainer/MealTemplateLibraryScreen';
 import TrainerFeedScreen from '../screens/trainer/TrainerFeedScreen';
 import ProfileScreen from '../screens/profile/ProfileScreen';
 
@@ -33,11 +34,11 @@ export type TrainerTabParamList = {
   Profile: undefined;
 };
 
-/** Library tab: segmented Вежби / Програми / Исхрана hosting the three editors. */
+/** Library tab: segmented Вежби / Програми / Исхрана / Оброци hosting the four editors. */
 const TrainerLibraryScreen: React.FC = () => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
-  const [segment, setSegment] = useState<'exercises' | 'programs' | 'meals'>('exercises');
+  const [segment, setSegment] = useState<'exercises' | 'programs' | 'meals' | 'mealTemplates'>('exercises');
 
   return (
     <ScreenContainer scrollable={false} withHeader>
@@ -69,13 +70,24 @@ const TrainerLibraryScreen: React.FC = () => {
             Исхрана
           </Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.segment, segment === 'mealTemplates' && styles.segmentActive]}
+          onPress={() => setSegment('mealTemplates')}
+          activeOpacity={0.8}
+        >
+          <Text style={[styles.segmentText, segment === 'mealTemplates' && styles.segmentTextActive]}>
+            Оброци
+          </Text>
+        </TouchableOpacity>
       </View>
       {segment === 'exercises' ? (
         <ExerciseEditorScreen />
       ) : segment === 'programs' ? (
         <ProgramBuilderScreen />
-      ) : (
+      ) : segment === 'meals' ? (
         <MealPlanBuilderScreen />
+      ) : (
+        <MealTemplateLibraryScreen />
       )}
     </ScreenContainer>
   );

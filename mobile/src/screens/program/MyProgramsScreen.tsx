@@ -28,6 +28,7 @@ import { FONTS, SPACING, BORDER_RADIUS, DAYS_OF_WEEK_MK } from '../../utils/cons
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 /**
  * Build the week's 7 workout_days rows from a program's workouts, honoring
@@ -159,7 +160,7 @@ const MyProgramsContent: React.FC = () => {
       setAssignedPrograms(programs);
       setAssignedMealPlan((mealAssignmentResult.data as any)?.meal_plan ?? null);
     } catch (err: any) {
-      setError(err.message || 'Не успеа вчитувањето.');
+      setError(toUserMessage(err, 'Не успеа вчитувањето.'));
     } finally {
       setLoading(false);
     }
@@ -251,7 +252,7 @@ const MyProgramsContent: React.FC = () => {
 
       toast.success(`„${program.name}“ е активен за оваа недела.`);
     } catch (err: any) {
-      toast.error(err.message || 'Активирањето не успеа.');
+      toast.error(toUserMessage(err, 'Активирањето не успеа.'));
     } finally {
       setActivatingId(null);
     }

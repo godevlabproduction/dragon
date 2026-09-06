@@ -39,6 +39,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import type { ProgressEntry } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 type RangeKey = '1M' | '3M' | '6M' | 'ALL';
 type Tab = 'weight' | 'measurements';
@@ -164,7 +165,7 @@ const WeightDetailContent: React.FC = () => {
       await refreshProfile();
       setGoalModalVisible(false);
     } catch (err: any) {
-      toast.error(err.message || 'Не успеа зачувувањето.');
+      toast.error(toUserMessage(err, 'Не успеа зачувувањето.'));
     } finally {
       setSavingGoal(false);
     }
@@ -439,7 +440,7 @@ const WeightDetailContent: React.FC = () => {
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <GlassSheet style={styles.modalContent}>
             <Text style={styles.modalTitle}>
@@ -524,7 +525,7 @@ const WeightDetailContent: React.FC = () => {
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <GlassSheet style={styles.modalContent}>
             <Text style={styles.modalTitle}>Цел-тежина</Text>

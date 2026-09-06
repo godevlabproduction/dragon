@@ -8,6 +8,7 @@ import { supabase } from '../services/supabase';
 import { ProgressEntry } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 export const useProgress = () => {
   const { user } = useAuthContext();
@@ -37,7 +38,7 @@ export const useProgress = () => {
       setLatestEntry(data && data.length > 0 ? data[0] : null);
     } catch (err: any) {
       console.error('❌ Error fetching progress:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -77,7 +78,7 @@ export const useProgress = () => {
       return { success: true, data };
     } catch (err: any) {
       console.error('❌ Error adding progress:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 
@@ -94,7 +95,7 @@ export const useProgress = () => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error deleting progress entry:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 

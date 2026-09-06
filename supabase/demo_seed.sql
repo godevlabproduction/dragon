@@ -2,7 +2,26 @@
 -- DEMO SEED. client account for the client presentation
 -- Client: gogevgelija@gmail.com (auth user created via admin API)
 -- Re-runnable: cleans its own previous data first.
+--
+-- SAFETY (L15, 21 Aug 2026 punch list): the DELETE block below is
+-- unconditional against whatever account currently holds this email.
+-- If this email is ever reassigned to a real production account, a
+-- careless re-run (a future reset, a copy-paste into another project)
+-- would destroy their real history with no confirmation. There is no
+-- separate dev/staging Supabase project to run this against instead
+-- (see L3), so the real safeguard is a one-line, impossible-to-miss
+-- confirmation gate: nothing below runs unless the caller explicitly
+-- sets `app.confirm_demo_seed = 'yes'` first, e.g.:
+--   SET app.confirm_demo_seed = 'yes';
+--   \i demo_seed.sql
 -- ============================================================
+
+DO $$
+BEGIN
+  IF coalesce(current_setting('app.confirm_demo_seed', true), '') <> 'yes' THEN
+    RAISE EXCEPTION 'demo_seed.sql refuses to run without an explicit confirmation. Run `SET app.confirm_demo_seed = ''yes'';` immediately before this script if you really mean to (re)seed gogevgelija@gmail.com — this DELETEs that account''s workout/plan/progress/conversation history first.';
+  END IF;
+END $$;
 
 DO $$
 DECLARE

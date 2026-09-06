@@ -17,6 +17,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { Program, DifficultyLevel } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 const DIFFICULTY_OPTIONS: { value: DifficultyLevel; label: string }[] = [
   { value: 'beginner', label: 'Почетник' },
@@ -51,7 +52,7 @@ const ProgramBuilderScreen: React.FC = () => {
       setPrograms(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching programs:', err);
-      setError(err.message || 'Не успеа вчитувањето на програмите.');
+      setError(toUserMessage(err, 'Не успеа вчитувањето на програмите.'));
     } finally {
       setLoading(false);
     }
@@ -77,7 +78,7 @@ const ProgramBuilderScreen: React.FC = () => {
       setPrograms(prev => prev.filter(p => p.id !== program.id));
     } catch (err: any) {
       console.error('❌ Error deleting program:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа бришењето на програмата.');
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа бришењето на програмата.'));
     } finally {
       setDeletingId(null);
     }

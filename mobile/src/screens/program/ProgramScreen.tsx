@@ -26,6 +26,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { WorkoutDayWithWorkout, WorkoutExercise } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -157,7 +158,7 @@ const ProgramContent: React.FC = () => {
             }.`
       );
     } catch (err: any) {
-      toast.error(err.message || 'Преместувањето не успеа.');
+      toast.error(toUserMessage(err, 'Преместувањето не успеа.'));
     } finally {
       setMoving(false);
     }

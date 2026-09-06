@@ -22,6 +22,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -148,7 +149,7 @@ const TrainerDashboardContent: React.FC = () => {
       setUnreadTotal(unread);
     } catch (err: any) {
       console.error('❌ Error fetching trainer dashboard:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
       setRefreshing(false);

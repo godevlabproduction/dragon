@@ -268,18 +268,27 @@ const ChatScreen: React.FC = () => {
           <ChevronLeft size={24} color={colors.text} />
         </TouchableOpacity>
 
-        <View style={styles.avatarWrap}>
-          <Avatar name={headerTitle} size={40} showBorder borderColor={colors.primary} />
-        </View>
+        <TouchableOpacity
+          style={styles.headerIdentity}
+          activeOpacity={route.params?.title ? 1 : 0.7}
+          disabled={!!route.params?.title}
+          onPress={() => navigation.navigate('CoachStory' as never)}
+          accessibilityRole={route.params?.title ? undefined : 'button'}
+          accessibilityLabel={route.params?.title ? undefined : 'За тренерот'}
+        >
+          <View style={styles.avatarWrap}>
+            <Avatar name={headerTitle} size={40} showBorder borderColor={colors.primary} />
+          </View>
 
-        <View style={styles.headerInfo}>
-          <Text style={styles.headerName} numberOfLines={1}>
-            {headerTitle}
-          </Text>
-          {lastSeen && !otherTyping && (
-            <Text style={styles.lastSeen} numberOfLines={1}>{lastSeen}</Text>
-          )}
-        </View>
+          <View style={styles.headerInfo}>
+            <Text style={styles.headerName} numberOfLines={1}>
+              {headerTitle}
+            </Text>
+            {lastSeen && !otherTyping && (
+              <Text style={styles.lastSeen} numberOfLines={1}>{lastSeen}</Text>
+            )}
+          </View>
+        </TouchableOpacity>
 
         {threadId ? (
           <IconButton label="Медиуми" onPress={() => setGalleryVisible(true)}>
@@ -321,7 +330,7 @@ const ChatScreen: React.FC = () => {
         ) : (
           <KeyboardAvoidingView
             style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
           >
             {messages.length === 0 ? (
@@ -470,6 +479,11 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: SPACING.xs,
+  },
+  headerIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
   },
   avatarWrap: {
     position: 'relative',

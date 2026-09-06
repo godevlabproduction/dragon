@@ -7,6 +7,7 @@ import { useCallback, useMemo } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { HomeLayoutItem, resolveLayout } from '../components/home/homeLayout';
+import { toUserMessage } from '../utils/errors';
 
 export const useHomeLayout = () => {
   const { profile, user, refreshProfile } = useAuthContext();
@@ -29,7 +30,7 @@ export const useHomeLayout = () => {
         .from('profiles')
         .update({ home_layout: next })
         .eq('id', user.id);
-      if (error) return { success: false, error: error.message };
+      if (error) return { success: false, error: toUserMessage(error) };
       await refreshProfile();
       return { success: true };
     },

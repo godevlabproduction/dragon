@@ -18,6 +18,7 @@ import { AmbientBackground } from './ui/Glass';
 import { FONTS, SPACING, BORDER_RADIUS } from '../utils/constants';
 import { useTheme } from '../theme/ThemeContext';
 import type { AppColors } from '../theme/palettes';
+import { captureException } from '../services/errorReporting';
 
 let rejectionHandlerInstalled = false;
 
@@ -32,6 +33,7 @@ export const installUnhandledRejectionHandler = (): void => {
       allRejections: true,
       onUnhandled: (_id: number, rejection: unknown) => {
         console.warn('⚠️ Unhandled promise rejection:', rejection);
+        captureException(rejection);
       },
       onHandled: () => {},
     });
@@ -89,6 +91,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('❌ Global error boundary:', error, info.componentStack);
+    captureException(error, { componentStack: info.componentStack });
   }
 
   handleReset = () => {

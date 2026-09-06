@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft } from 'lucide-react-native';
@@ -16,6 +16,7 @@ import { FONTS, SPACING, DAYS_OF_WEEK_SHORT_MK } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 interface SiblingWorkout {
   id: string;
@@ -171,7 +172,7 @@ const WorkoutFormScreen: React.FC = () => {
       navigation.goBack();
     } catch (err: any) {
       console.error('❌ Error saving workout:', err);
-      setFormError(err.message || 'Не успеа зачувувањето на тренингот.');
+      setFormError(toUserMessage(err, 'Не успеа зачувувањето на тренингот.'));
     } finally {
       setSaving(false);
     }
@@ -181,6 +182,7 @@ const WorkoutFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -244,6 +246,7 @@ const WorkoutFormScreen: React.FC = () => {
       <View style={styles.footer}>
         <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -259,6 +262,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

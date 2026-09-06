@@ -70,6 +70,13 @@ export type RootStackParamList = {
       onImageProgress?: (pct: number) => void;
     }) => Promise<{ success: boolean; error?: string }>;
   };
+  CoachStory: undefined;
+  // Moved out of MainTabParamList (client bottom tabs) — see that type's
+  // comment. Not touched for the trainer navigator, which keeps its own
+  // tab-based Profile.
+  Profile: undefined;
+  RecipeDetail: { mealId: string };
+  MyRecipeForm: { recipe?: MealTemplate } | undefined;
 };
 
 // Auth Navigator (Login flow)
@@ -78,16 +85,20 @@ export type AuthStackParamList = {
   Login: undefined;
   SignUp: undefined;
   OTP: { email: string; username: string };
+  CoachStory: undefined;
 };
 
 // Main Navigator (Bottom tabs)
+// Profile moved to the root stack (reachable via the header avatar, see
+// AppHeader.tsx) to make room for Food — see CoachStory for the same
+// header-avatar pattern this reuses.
 export type MainTabParamList = {
   Home: undefined;
   Exercises: undefined;
   Program: undefined;
+  Food: undefined;
   Progress: undefined;
   Community: undefined;
-  Profile: undefined;
 };
 
 // Home Stack (nested in Home tab)

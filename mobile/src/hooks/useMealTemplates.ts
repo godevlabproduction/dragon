@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { MealTemplate, MealComponent } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
+import { toUserMessage } from '../utils/errors';
 
 export interface MealTemplateInput {
   name: string;
@@ -20,6 +21,7 @@ export interface MealTemplateInput {
   components: MealComponent[];
   prep_notes: string | null;
   image_url: string | null;
+  category?: string | null;
 }
 
 export const useMealTemplates = () => {
@@ -52,10 +54,11 @@ export const useMealTemplates = () => {
         components: input.components,
         prep_notes: input.prep_notes,
         image_url: input.image_url,
+        category: input.category ?? null,
       })
       .select()
       .single();
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
     await refetch();
     return { success: true, template: data as MealTemplate };
   };
@@ -72,17 +75,18 @@ export const useMealTemplates = () => {
         components: patch.components,
         prep_notes: patch.prep_notes,
         image_url: patch.image_url,
+        category: patch.category ?? null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
     await refetch();
     return { success: true };
   };
 
   const deleteTemplate = async (id: string) => {
     const { error } = await supabase.from('meal_templates').delete().eq('id', id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
     setTemplates(prev => prev.filter(t => t.id !== id));
     return { success: true };
   };

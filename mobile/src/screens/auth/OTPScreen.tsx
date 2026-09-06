@@ -4,7 +4,7 @@
  * 6-digit code verification
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,8 @@ import {
   TextInput,
   Alert,
   TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AmbientBackground } from '../../components/ui/Glass';
@@ -39,8 +41,24 @@ const OTPScreen: React.FC = () => {
   const [code, setCode] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  // M3 (21 Aug 2026): resend had no cooldown or attempt counter — could be
+  // tapped continuously, risking the Resend sending quota getting
+  // throttled (a real denial-of-login for every user, not just the one
+  // tapping). 60s cooldown after every send, plus a cap on verify
+  // attempts so a 6-digit code can't be brute-forced client-side (the
+  // server has its own limits too, this just stops an obviously abusive
+  // local loop early with a clear message).
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [verifyAttempts, setVerifyAttempts] = useState(0);
+  const MAX_VERIFY_ATTEMPTS = 8;
 
   const inputRefs = useRef<Array<TextInput | null>>([]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => setResendCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
 
   const handleCodeChange = (text: string, index: number) => {
     if (text.length > 1) {
@@ -97,6 +115,14 @@ const OTPScreen: React.FC = () => {
       return;
     }
 
+    if (verifyAttempts >= MAX_VERIFY_ATTEMPTS) {
+      Alert.alert(
+        'Премногу обиди',
+        'Побарајте нов код и обидете се повторно.'
+      );
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -105,6 +131,7 @@ const OTPScreen: React.FC = () => {
       if (result.success) {
         // Session is set · the auth listener swaps to the main navigator.
       } else {
+        setVerifyAttempts((n) => n + 1);
         Alert.alert(
           'Грешка',
           result.error || 'Погрешен код. Проверете го кодот и обидете се повторно.'
@@ -120,6 +147,7 @@ const OTPScreen: React.FC = () => {
   };
 
   const handleResend = async () => {
+    if (resendCooldown > 0 || resending) return;
     setResending(true);
 
     try {
@@ -132,6 +160,8 @@ const OTPScreen: React.FC = () => {
       if (result.success) {
         Alert.alert('Успех', 'Новиот код е испратен на вашиот email.');
         setCode(['', '', '', '', '', '']);
+        setVerifyAttempts(0);
+        setResendCooldown(60);
         inputRefs.current[0]?.focus();
       } else {
         Alert.alert('Грешка', result.error || 'Неуспешно испраќање на код.');
@@ -150,6 +180,7 @@ const OTPScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       <AmbientBackground />
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.header}>
         <View style={styles.iconWrap}>
           <Mail size={32} color={colors.primary} />
@@ -190,9 +221,13 @@ const OTPScreen: React.FC = () => {
 
       <View style={styles.resendContainer}>
         <Text style={styles.resendText}>Не го добивте кодот?</Text>
-        <TouchableOpacity onPress={handleResend} disabled={resending}>
+        <TouchableOpacity onPress={handleResend} disabled={resending || resendCooldown > 0}>
           <Text style={styles.resendLink}>
-            {resending ? 'Испраќање...' : 'Испрати повторно'}
+            {resending
+              ? 'Испраќање...'
+              : resendCooldown > 0
+                ? `Испрати повторно (${resendCooldown}s)`
+                : 'Испрати повторно'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -203,6 +238,7 @@ const OTPScreen: React.FC = () => {
       >
         <Text style={styles.backText}>← Назад</Text>
       </TouchableOpacity>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -212,6 +248,10 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     flex: 1,
     backgroundColor: c.background,
     padding: SPACING.xl,
+    justifyContent: 'center',
+  },
+  flex: {
+    flex: 1,
     justifyContent: 'center',
   },
   header: {

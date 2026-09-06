@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -17,6 +17,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import { buildBirthDate } from '../../components/onboarding/OnboardingGate';
+import { toUserMessage } from '../../utils/errors';
 
 const AVATARS_BUCKET = 'avatars';
 
@@ -115,7 +116,7 @@ const PersonalDataScreen: React.FC = () => {
       setAvatarUrl(freshUrl);
       await refreshProfile();
     } catch (err: any) {
-      setError(err.message || 'Неуспешно поставување на профилна слика.');
+      setError(toUserMessage(err, 'Неуспешно поставување на профилна слика.'));
     } finally {
       setUploadingAvatar(false);
     }
@@ -174,7 +175,7 @@ const PersonalDataScreen: React.FC = () => {
       toast.success('Податоците се зачувани.');
       navigation.goBack();
     } catch (err: any) {
-      setError(err.message || 'Неуспешно зачувување.');
+      setError(toUserMessage(err, 'Неуспешно зачувување.'));
       toast.error('Неуспешно зачувување. Обиди се повторно.');
     } finally {
       setSaving(false);
@@ -185,6 +186,7 @@ const PersonalDataScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -270,6 +272,7 @@ const PersonalDataScreen: React.FC = () => {
       <View style={styles.footer}>
         <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -285,6 +288,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

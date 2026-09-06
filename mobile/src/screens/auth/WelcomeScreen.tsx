@@ -38,7 +38,16 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
         <View style={styles.spacer} />
 
         <View style={styles.footer}>
-          <Text style={styles.headline}>Тренирај со{'\n'}Драган Јованов</Text>
+          <Text style={styles.headline}>
+            Тренирај со{'\n'}
+            <Text
+              style={styles.headlineName}
+              onPress={() => navigation.navigate('CoachStory')}
+              suppressHighlighting
+            >
+              Драган Јованов
+            </Text>
+          </Text>
           <Text style={styles.subtitle}>
             Личен план, исхрана и напредок · на едно место, со твојот тренер.
           </Text>
@@ -87,6 +96,10 @@ const styles = StyleSheet.create({
   },
   footer: {
     paddingBottom: SPACING.lg,
+  },
+  headlineName: {
+    color: COLORS.primaryLight,
+    textDecorationLine: 'underline',
   },
   headline: {
     fontFamily: FONTS.headingBold,

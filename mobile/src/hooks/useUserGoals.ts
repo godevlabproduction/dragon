@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
+import { toUserMessage } from '../utils/errors';
 
 export type UserGoalPeriod = 'weekly' | 'monthly';
 
@@ -98,7 +99,7 @@ export const useUserGoals = () => {
       setGoals(prev =>
         prev.map(g => (g.id === goal.id ? { ...g, progress: goal.progress } : g))
       );
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     return { success: true };
   };
@@ -110,7 +111,7 @@ export const useUserGoals = () => {
       .delete()
       .eq('id', id)
       .eq('user_id', user.id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
     setGoals(prev => prev.filter(g => g.id !== id));
     return { success: true };
   };

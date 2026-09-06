@@ -19,6 +19,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -100,7 +101,7 @@ const TrainerClientsContent: React.FC = () => {
       }
     } catch (err: any) {
       console.error('❌ Error fetching clients:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

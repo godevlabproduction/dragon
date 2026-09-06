@@ -59,8 +59,48 @@ import HomeEditScreen from '../screens/home/HomeEditScreen';
 import ProgressPhotosScreen from '../screens/progress/ProgressPhotosScreen';
 import OnboardingGate from '../components/onboarding/OnboardingGate';
 import { useTheme } from '../theme/ThemeContext';
+import EmptyState from '../components/common/EmptyState';
+import { ShieldOff } from 'lucide-react-native';
+import CoachStoryScreen from '../screens/coach/CoachStoryScreen';
+import ProfileScreen from '../screens/profile/ProfileScreen';
+import RecipeDetailScreen from '../screens/nutrition/RecipeDetailScreen';
+import MyRecipeFormScreen from '../screens/nutrition/MyRecipeFormScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+
+// H3 (21 Aug 2026): every screen below was registered in the shared stack
+// for ANY authenticated user — isTrainer only picked which tab bar
+// mounted, nothing gated the stack itself, and none of these screens did
+// their own role check. Writes were RLS-blocked either way (mostly
+// UX-only), except TrainerClientDetailScreen's program fetch, which
+// passed premium_users_read_all_programs for any client — the full
+// program catalog was genuinely readable from a screen a client was never
+// meant to open. This wraps just the confirmed trainer-only routes with a
+// defensive gate, verified one by one against every navigate() call site
+// in mobile/src so nothing legitimately shared gets blocked — in
+// particular "ProgramDetail" (screens/trainer/ProgramDetailScreen) is
+// used unguarded by both the trainer's edit flow AND the client's own
+// MyProgramsScreen self-managed-plan flow, so it is deliberately NOT
+// wrapped here.
+const requireTrainer = <P extends object>(Component: React.ComponentType<P>): React.FC<P> => {
+  const Guarded: React.FC<P> = (props) => {
+    const { profile } = useAuthContext();
+    const { colors } = useTheme();
+    if (!profile?.is_trainer) {
+      return (
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
+          <EmptyState
+            iconElement={<ShieldOff size={34} color={colors.textMuted} />}
+            title="Немаш пристап"
+            description="Оваа страница е достапна само за тренери."
+          />
+        </View>
+      );
+    }
+    return <Component {...props} />;
+  };
+  return Guarded;
+};
 
 const AppNavigator: React.FC = () => {
   const { user, profile, loading } = useAuthContext();
@@ -88,14 +128,14 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="WorkoutHistory" component={WorkoutHistoryScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} />
             <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
-            <Stack.Screen name="TrainerClients" component={TrainerClientsScreen} />
-            <Stack.Screen name="TrainerClientDetail" component={TrainerClientDetailScreen} />
+            <Stack.Screen name="TrainerClients" component={requireTrainer(TrainerClientsScreen)} />
+            <Stack.Screen name="TrainerClientDetail" component={requireTrainer(TrainerClientDetailScreen)} />
             <Stack.Screen name="ProgramDetail" component={ProgramDetailScreen} />
             <Stack.Screen name="AssignedProgramDetail" component={AssignedProgramDetailScreen} />
             <Stack.Screen name="WeightSettings" component={WeightSettingsScreen} />
             <Stack.Screen name="WeightDetail" component={WeightDetailScreen} />
             <Stack.Screen name="Group" component={GroupScreen} />
-            <Stack.Screen name="GroupManage" component={GroupManageScreen} />
+            <Stack.Screen name="GroupManage" component={requireTrainer(GroupManageScreen)} />
             <Stack.Screen name="Comments" component={CommentsScreen} />
             <Stack.Screen name="Friends" component={FriendsScreen} />
             <Stack.Screen name="DmChat" component={DmChatScreen} />
@@ -107,7 +147,7 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="ProgressPhotos" component={ProgressPhotosScreen} />
             <Stack.Screen name="CardDetail" component={CardDetailScreen} />
             <Stack.Screen name="ShareCard" component={ShareCardScreen} />
-            <Stack.Screen name="ExercisePicker" component={ExercisePickerScreen} />
+            <Stack.Screen name="ExercisePicker" component={requireTrainer(ExercisePickerScreen)} />
             <Stack.Screen name="MealDetail" component={MealDetailScreen} />
             <Stack.Screen name="AddMeasurements" component={AddMeasurementsScreen} />
             <Stack.Screen name="GoalForm" component={GoalFormScreen} />
@@ -116,15 +156,19 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="NutritionGoals" component={NutritionGoalsScreen} />
             <Stack.Screen name="WeeklyMealPlan" component={WeeklyMealPlanScreen} />
             <Stack.Screen name="PersonalData" component={PersonalDataScreen} />
-            <Stack.Screen name="ExerciseForm" component={ExerciseFormScreen} />
-            <Stack.Screen name="MealPlanItemForm" component={MealPlanItemFormScreen} />
-            <Stack.Screen name="AssignMealPlan" component={AssignMealPlanScreen} />
-            <Stack.Screen name="ProgramForm" component={ProgramFormScreen} />
-            <Stack.Screen name="WorkoutForm" component={WorkoutFormScreen} />
-            <Stack.Screen name="WorkoutExerciseForm" component={WorkoutExerciseFormScreen} />
+            <Stack.Screen name="ExerciseForm" component={requireTrainer(ExerciseFormScreen)} />
+            <Stack.Screen name="MealPlanItemForm" component={requireTrainer(MealPlanItemFormScreen)} />
+            <Stack.Screen name="AssignMealPlan" component={requireTrainer(AssignMealPlanScreen)} />
+            <Stack.Screen name="ProgramForm" component={requireTrainer(ProgramFormScreen)} />
+            <Stack.Screen name="WorkoutForm" component={requireTrainer(WorkoutFormScreen)} />
+            <Stack.Screen name="WorkoutExerciseForm" component={requireTrainer(WorkoutExerciseFormScreen)} />
             <Stack.Screen name="AdhocExercisePicker" component={AdhocExercisePickerScreen} />
-            <Stack.Screen name="MealTemplateForm" component={MealTemplateFormScreen} />
+            <Stack.Screen name="MealTemplateForm" component={requireTrainer(MealTemplateFormScreen)} />
             <Stack.Screen name="ComposePost" component={ComposePostScreen} />
+            <Stack.Screen name="CoachStory" component={CoachStoryScreen} />
+            <Stack.Screen name="Profile" component={ProfileScreen} />
+            <Stack.Screen name="RecipeDetail" component={RecipeDetailScreen} />
+            <Stack.Screen name="MyRecipeForm" component={MyRecipeFormScreen} />
           </>
         ) : (
           <Stack.Screen name="Auth" component={AuthNavigator} />

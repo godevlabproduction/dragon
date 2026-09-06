@@ -16,6 +16,7 @@ import { supabase } from '../services/supabase';
 import { ProgressPhoto, PhotoType } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 const PHOTOS_BUCKET = 'progress-photos';
 
@@ -56,7 +57,7 @@ export const useProgressPhotos = (userId?: string) => {
       setPhotos(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching progress photos:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -125,8 +126,8 @@ export const useProgressPhotos = (userId?: string) => {
       return { success: true, data: inserted };
     } catch (err: any) {
       console.error('❌ Error adding progress photo:', err);
-      setError(err.message);
-      return { success: false, error: err.message };
+      setError(toUserMessage(err));
+      return { success: false, error: toUserMessage(err) };
     } finally {
       setUploading(false);
     }

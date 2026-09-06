@@ -21,6 +21,7 @@ import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Workout, WorkoutExercise, Program } from '../../types/database';
 import { AmbientBackground } from '../../components/ui/Glass';
+import { toUserMessage } from '../../utils/errors';
 
 type RouteProp_ = RouteProp<RootStackParamList, 'AssignedProgramDetail'>;
 
@@ -74,7 +75,7 @@ const AssignedProgramDetailScreen: React.FC = () => {
       setWorkouts(rows);
     } catch (err: any) {
       console.error('❌ Error fetching assigned program:', err);
-      setError(err.message || 'Не успеа вчитувањето.');
+      setError(toUserMessage(err, 'Не успеа вчитувањето.'));
     } finally {
       setLoading(false);
     }

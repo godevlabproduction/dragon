@@ -12,6 +12,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { Group, Post, PostComment, PublicProfile } from '../types/social';
+import { toUserMessage } from '../utils/errors';
 
 const FEED_IMAGES_BUCKET = 'feed-images';
 
@@ -136,7 +137,7 @@ export const useFeed = (groupId?: string) => {
       console.log('📰 Feed loaded:', (data || []).length, groupId ? `(group ${groupId})` : '');
     } catch (err: any) {
       console.error('❌ Error fetching feed:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -173,7 +174,7 @@ export const useFeed = (groupId?: string) => {
       return { success: true, pending };
     } catch (err: any) {
       console.error('❌ Error creating post:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 
@@ -282,7 +283,7 @@ export const usePendingPosts = () => {
     const { error } = await supabase.from('posts').delete().eq('id', postId);
     if (error) {
       console.error('❌ Error rejecting post:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     setPosts(prev => prev.filter(p => p.id !== postId));
     return { success: true };
@@ -339,7 +340,7 @@ export const useGroups = () => {
       .single();
     if (error) {
       console.error('❌ Error creating group:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     await fetchGroups();
     return { success: true, group: data as Group };
@@ -364,7 +365,7 @@ export const useGroups = () => {
       .insert({ group_id: groupId, user_id: userId });
     if (error && error.code !== '23505') {
       console.error('❌ Error adding member:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     return { success: true };
   };
@@ -377,7 +378,7 @@ export const useGroups = () => {
       .eq('user_id', userId);
     if (error) {
       console.error('❌ Error removing member:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     return { success: true };
   };
@@ -386,7 +387,7 @@ export const useGroups = () => {
     const { error } = await supabase.from('groups').delete().eq('id', groupId);
     if (error) {
       console.error('❌ Error deleting group:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     await fetchGroups();
     return { success: true };
@@ -449,7 +450,7 @@ export const usePostComments = (postId: string) => {
       .insert({ post_id: postId, author_id: user.id, content: content.trim() });
     if (error) {
       console.error('❌ Error adding comment:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: toUserMessage(error) };
     }
     await fetchComments();
     return { success: true };
@@ -457,7 +458,7 @@ export const usePostComments = (postId: string) => {
 
   const deleteComment = async (commentId: string) => {
     const { error } = await supabase.from('post_comments').delete().eq('id', commentId);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error) };
     setComments(prev => prev.filter(c => c.id !== commentId));
     return { success: true };
   };

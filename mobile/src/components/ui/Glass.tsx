@@ -128,7 +128,7 @@ export const GlassSheet: React.FC<{ children?: ReactNode; style?: StyleProp<View
     // above the keyboard (Android resizes the window itself · default
     // softwareKeyboardLayoutMode "resize", KAV would double-shift there).
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       enabled={Platform.OS === 'ios'}
     >
       <View style={[isDark ? styles.sheet : styles.sheetLight, style]}>

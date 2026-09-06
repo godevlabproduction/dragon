@@ -24,6 +24,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import { toUserMessage } from '../../utils/errors';
 
 interface InboxThread {
   id: string;
@@ -102,7 +103,7 @@ const TrainerInboxScreen: React.FC = () => {
       );
     } catch (err: any) {
       console.error('❌ Error fetching inbox:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
       setRefreshing(false);

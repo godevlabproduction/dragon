@@ -13,6 +13,7 @@ import WelcomeScreen from '../screens/auth/WelcomeScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import SignUpScreen from '../screens/auth/SignUpScreen';
 import OTPScreen from '../screens/auth/OTPScreen';
+import CoachStoryScreen from '../screens/coach/CoachStoryScreen';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
 
@@ -28,6 +29,7 @@ const AuthNavigator: React.FC = () => {
       <Stack.Screen name="Login" component={LoginScreen} />
       <Stack.Screen name="SignUp" component={SignUpScreen} />
       <Stack.Screen name="OTP" component={OTPScreen} />
+      <Stack.Screen name="CoachStory" component={CoachStoryScreen} />
     </Stack.Navigator>
   );
 };

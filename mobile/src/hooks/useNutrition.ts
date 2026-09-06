@@ -9,6 +9,7 @@ import { NutritionEntry } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
 import { isOnline, queueOfflineAction } from '../services/offline';
+import { toUserMessage } from '../utils/errors';
 
 export interface NutritionMutationResult {
   success: boolean;
@@ -66,7 +67,7 @@ export const useNutrition = (date?: string) => {
       applyEntries(data || []);
     } catch (err: any) {
       console.error('❌ Error fetching nutrition entries:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -123,7 +124,7 @@ export const useNutrition = (date?: string) => {
         return { success: true, offline: true };
       }
 
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 
@@ -158,7 +159,7 @@ export const useNutrition = (date?: string) => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error updating nutrition entry:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 
@@ -178,7 +179,7 @@ export const useNutrition = (date?: string) => {
       return { success: true };
     } catch (err: any) {
       console.error('❌ Error deleting nutrition entry:', err);
-      return { success: false, error: err.message };
+      return { success: false, error: toUserMessage(err) };
     }
   };
 

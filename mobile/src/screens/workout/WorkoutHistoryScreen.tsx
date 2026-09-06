@@ -20,6 +20,7 @@ import { hapticSelect } from '../../utils/haptics';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 interface HistorySet {
   set: number;
@@ -111,7 +112,7 @@ const WorkoutHistoryContent: React.FC = () => {
         })
       );
     } catch (err: any) {
-      setError(err.message || 'Не успеа вчитувањето.');
+      setError(toUserMessage(err, 'Не успеа вчитувањето.'));
     } finally {
       setLoading(false);
     }

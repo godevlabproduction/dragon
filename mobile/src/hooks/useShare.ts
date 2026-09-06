@@ -8,6 +8,7 @@
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { ShareCard } from '../types/cards';
+import { toUserMessage } from '../utils/errors';
 
 export type ShareDestination =
   | { kind: 'group'; groupId: string }
@@ -69,7 +70,7 @@ export const useShare = () => {
           throw new Error(
             error.code === '42501'
               ? 'Не успеа испраќањето до тренерот.'
-              : error.message
+              : toUserMessage(error)
           );
         }
       } else {
@@ -105,7 +106,7 @@ export const useShare = () => {
       }
       return { success: true };
     } catch (err: any) {
-      return { success: false, error: err.message ?? 'Грешка при споделување' };
+      return { success: false, error: toUserMessage(err) ?? 'Грешка при споделување' };
     }
   };
 

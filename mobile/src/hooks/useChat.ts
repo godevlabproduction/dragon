@@ -16,6 +16,7 @@ import {
   makeTempId,
   CHAT_PAGE_SIZE,
 } from './useThreadMessages';
+import { toUserMessage } from '../utils/errors';
 
 /**
  * @param conversationId When provided (trainer opening a specific client
@@ -241,7 +242,7 @@ export const useChat = (conversationId?: string) => {
         subscribeChannel(activeConv.id);
       } catch (err: any) {
         console.error('❌ Error initializing chat:', err);
-        if (!cancelled) setError(err.message);
+        if (!cancelled) setError(toUserMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
       }

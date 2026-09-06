@@ -11,16 +11,12 @@
  * text, never executed.
  */
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+import { corsHeaders } from '../_shared/cors.ts';
 
-const json = (body: unknown, status = 200) =>
+const json = (body: unknown, status = 200, cors: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS, 'content-type': 'application/json' },
+    headers: { ...cors, 'content-type': 'application/json' },
   });
 
 const MAX_BYTES = 500_000;
@@ -409,19 +405,21 @@ const safeFetch = async (
 };
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+  const cors = corsHeaders(req);
+  const respond = (body: unknown, status = 200) => json(body, status, cors);
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return respond({ error: 'Method not allowed' }, 405);
 
   try {
     const auth = req.headers.get('Authorization') ?? '';
     const userRes = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, {
       headers: { Authorization: auth, apikey: Deno.env.get('SUPABASE_ANON_KEY')! },
     });
-    if (!userRes.ok) return json({ error: 'unauthorized' }, 401);
+    if (!userRes.ok) return respond({ error: 'unauthorized' }, 401);
 
     const { url } = await req.json();
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
-      return json({ error: 'invalid url' }, 400);
+      return respond({ error: 'invalid url' }, 400);
     }
 
     const controller = new AbortController();
@@ -430,7 +428,7 @@ Deno.serve(async (req) => {
     let finalUrl = url;
     try {
       const result = await safeFetch(url, controller.signal);
-      if (!result) return json({ error: 'fetch failed' }, 200);
+      if (!result) return respond({ error: 'fetch failed' }, 200);
       finalUrl = result.finalUrl;
       html = new TextDecoder('utf-8').decode(result.body);
     } finally {
@@ -461,9 +459,9 @@ Deno.serve(async (req) => {
     }
     const siteName = metaTag(html, 'og:site_name') || new URL(finalUrl).hostname;
 
-    return json({ url: finalUrl, title, description, image, siteName });
+    return respond({ url: finalUrl, title, description, image, siteName });
   } catch (err) {
     console.error('link-preview error:', err);
-    return json({ error: 'internal error' }, 200);
+    return respond({ error: 'internal error' }, 200);
   }
 });

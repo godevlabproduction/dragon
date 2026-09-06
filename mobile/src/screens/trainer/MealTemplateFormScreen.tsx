@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { Image as ExpoImage } from 'expo-image';
@@ -23,6 +23,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import type { Food, MealComponent } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -55,19 +56,30 @@ const MealTemplateFormScreen: React.FC = () => {
   const [foodForm, setFoodForm] = useState({ name: '', kcal: '', p: '', c: '', f: '' });
   const [savingFood, setSavingFood] = useState(false);
 
-  const totals = React.useMemo(
-    () =>
-      components.reduce(
-        (acc, c) => ({
-          kcal: acc.kcal + c.kcal,
-          protein: acc.protein + c.protein,
-          carbs: acc.carbs + c.carbs,
-          fat: acc.fat + c.fat,
-        }),
-        { kcal: 0, protein: 0, carbs: 0, fat: 0 }
-      ),
-    [components]
-  );
+  // Templates from before the ingredient-breakdown feature (or ones only
+  // ever edited via the old flat-macro forms) have components: [] — totals
+  // must fall back to the template's own stored macros in that case, or
+  // saving any other field (e.g. prep_notes) on one of those would silently
+  // zero out its calories/macros too.
+  const totals = React.useMemo(() => {
+    if (components.length === 0) {
+      return {
+        kcal: editingTemplate?.calories ?? 0,
+        protein: editingTemplate?.protein_g ?? 0,
+        carbs: editingTemplate?.carbs_g ?? 0,
+        fat: editingTemplate?.fat_g ?? 0,
+      };
+    }
+    return components.reduce(
+      (acc, c) => ({
+        kcal: acc.kcal + c.kcal,
+        protein: acc.protein + c.protein,
+        carbs: acc.carbs + c.carbs,
+        fat: acc.fat + c.fat,
+      }),
+      { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+    );
+  }, [components, editingTemplate]);
 
   const resetPicker = () => {
     setQuery('');
@@ -96,7 +108,7 @@ const MealTemplateFormScreen: React.FC = () => {
       const url = await uploadMealImage(user.id, asset.uri, asset.mimeType);
       setImageUrl(url);
     } catch (err: any) {
-      toast.error(err.message || 'Прикачувањето на сликата не успеа.');
+      toast.error(toUserMessage(err, 'Прикачувањето на сликата не успеа.'));
     } finally {
       setUploadingImage(false);
     }
@@ -159,7 +171,11 @@ const MealTemplateFormScreen: React.FC = () => {
       setFormError('Внесете име на оброкот.');
       return;
     }
-    if (components.length === 0) {
+    // Only brand-new templates require at least one ingredient — there's no
+    // fallback macro data for those. An existing template may legitimately
+    // have been created via flat macro entry with no ingredient breakdown;
+    // editing e.g. its prep notes shouldn't be blocked by that.
+    if (!editingTemplate && components.length === 0) {
       setFormError('Додадете барем една состојка.');
       return;
     }
@@ -209,6 +225,7 @@ const MealTemplateFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -414,6 +431,7 @@ const MealTemplateFormScreen: React.FC = () => {
         onCancel={() => setDeleteVisible(false)}
         onConfirm={handleDelete}
       />
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -429,6 +447,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

@@ -8,6 +8,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { GamificationStats } from '../utils/gamification';
+import { toUserMessage } from '../utils/errors';
 
 export const useGamification = (userId?: string) => {
   const { user } = useAuthContext();
@@ -29,7 +30,7 @@ export const useGamification = (userId?: string) => {
       if (data) console.log('🏆 Gamification loaded:', data.xp, 'XP,', data.current_streak_weeks, 'week streak');
     } catch (err: any) {
       console.error('❌ Error fetching gamification:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

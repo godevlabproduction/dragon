@@ -24,6 +24,7 @@ import {
   MessageCircle,
   Megaphone,
   Library,
+  UtensilsCrossed,
 } from 'lucide-react-native';
 import { GlassSurface } from '../ui/Glass';
 import { hapticSelect } from '../../utils/haptics';
@@ -39,6 +40,7 @@ const ICONS: Record<string, typeof HomeIcon> = {
   Home: HomeIcon,
   Exercises: Dumbbell,
   Program: CalendarRange,
+  Food: UtensilsCrossed,
   Progress: LineChart,
   Community: UsersRound,
   Profile: UserRound,
@@ -55,6 +57,7 @@ const LABELS: Record<string, string> = {
   Home: 'Почетна',
   Exercises: 'Вежби',
   Program: 'План',
+  Food: 'Храна',
   Progress: 'Напредок',
   Community: 'Заедница',
   Profile: 'Профил',

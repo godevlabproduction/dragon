@@ -14,6 +14,7 @@ import {
   CHAT_PAGE_SIZE,
 } from './useThreadMessages';
 import { getMutedThreadIds } from './useMutedThreads';
+import { toUserMessage } from '../utils/errors';
 
 export const useDmThreads = () => {
   const { user } = useAuthContext();
@@ -329,7 +330,7 @@ export const useDmChat = (otherUserId: string) => {
         subscribeChannel(conv.id);
       } catch (err: any) {
         console.error('❌ Error initializing DM chat:', err);
-        if (!cancelled) setError(err.message);
+        if (!cancelled) setError(toUserMessage(err));
       } finally {
         if (!cancelled) setLoading(false);
       }

@@ -4,7 +4,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft, Plus } from 'lucide-react-native';
@@ -164,6 +164,7 @@ const AddMealEntryScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -269,6 +270,8 @@ const AddMealEntryScreen: React.FC = () => {
                       setSelectedFood(food);
                       setGrams('100');
                     }}
+                    accessibilityLabel={`Избери ${food.name_mk}`}
+                    trailing={<Plus size={17} color={colors.primary} />}
                   />
                 ))}
               </View>
@@ -314,6 +317,7 @@ const AddMealEntryScreen: React.FC = () => {
           disabled={addMode === 'search' && (!selectedFood || !computedMacros)}
         />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -329,6 +333,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

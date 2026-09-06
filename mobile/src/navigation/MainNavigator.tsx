@@ -1,7 +1,8 @@
 /**
  * Main Navigator
  *
- * Bottom tab navigation: Home, Exercises, Program, Progress, Profile
+ * Bottom tab navigation: Home, Exercises, Program, Food, Progress, Community.
+ * Profile moved to the root stack (header avatar) — see types.ts.
  */
 
 import React from 'react';
@@ -14,9 +15,9 @@ import BottomBar from '../components/navigation/BottomBar';
 import HomeScreen from '../screens/home/HomeScreen';
 import ExercisesScreen from '../screens/exercises/ExercisesScreen';
 import ProgramScreen from '../screens/program/ProgramScreen';
+import FoodScreen from '../screens/nutrition/FoodScreen';
 import ProgressScreen from '../screens/progress/ProgressScreen';
 import FeedScreen from '../screens/social/FeedScreen';
-import ProfileScreen from '../screens/profile/ProfileScreen';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
@@ -36,9 +37,9 @@ const MainNavigator: React.FC = () => {
       <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarLabel: 'Почетна' }} />
       <Tab.Screen name="Exercises" component={ExercisesScreen} options={{ tabBarLabel: 'Вежби' }} />
       <Tab.Screen name="Program" component={ProgramScreen} options={{ tabBarLabel: 'План' }} />
+      <Tab.Screen name="Food" component={FoodScreen} options={{ tabBarLabel: 'Храна' }} />
       <Tab.Screen name="Progress" component={ProgressScreen} options={{ tabBarLabel: 'Напредок' }} />
       <Tab.Screen name="Community" component={FeedScreen} options={{ tabBarLabel: 'Заедница' }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarLabel: 'Профил' }} />
     </Tab.Navigator>
   );
 };

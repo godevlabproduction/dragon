@@ -7,6 +7,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase } from './supabase';
+import { toUserMessage } from '../utils/errors';
 
 export async function uploadExerciseMedia(
   uri: string,
@@ -26,7 +27,7 @@ export async function uploadExerciseMedia(
       hasUploadUrl: !!data?.uploadUrl,
       dataError: data?.error,
     });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: toUserMessage(error, 'Прикачувањето не успеа.') };
     if (!data?.uploadUrl || !data?.publicUrl) {
       return { success: false, error: data?.error ?? 'Не се доби URL за прикачување.' };
     }
@@ -61,6 +62,6 @@ export async function uploadExerciseMedia(
     return { success: true, url: data.publicUrl };
   } catch (e: any) {
     console.log('❌ [r2Upload] EXCEPTION:', e?.name, e?.message, '\n', e?.stack?.slice(0, 300));
-    return { success: false, error: e?.message ?? 'Прикачувањето не успеа.' };
+    return { success: false, error: toUserMessage(e, 'Прикачувањето не успеа.') };
   }
 }

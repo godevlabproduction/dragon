@@ -23,6 +23,12 @@ android/
 *.key
 *.mobileprovision
 
+# M5 (21 Aug 2026): expo-updates code signing private key — must never be
+# committed. certs/certificate.pem (the public half) IS tracked; it ships
+# in the app bundle and is what app.json's codeSigningCertificate points
+# at, so the app can verify OTA updates were signed by this key.
+keys/
+
 # Logs / OS
 *.log
 .DS_Store

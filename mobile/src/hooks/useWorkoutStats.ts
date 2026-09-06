@@ -3,6 +3,7 @@ import { differenceInMinutes } from 'date-fns';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import type { WorkoutLog } from '../types/database';
+import { toUserMessage } from '../utils/errors';
 
 // Partial row: only the columns the stats query selects
 interface WorkoutLogWithWorkout
@@ -110,7 +111,7 @@ export const useWorkoutStats = () => {
         totalSets,
       });
     } catch (err: any) {
-      setError(err.message || 'Неуспешно вчитување на статистика');
+      setError(toUserMessage(err, 'Неуспешно вчитување на статистика'));
       setStats(null);
     } finally {
       setLoading(false);

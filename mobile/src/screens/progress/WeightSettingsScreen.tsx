@@ -17,6 +17,7 @@ import { FONTS, SPACING, BORDER_RADIUS, DAYS_OF_WEEK_SHORT_MK } from '../../util
 import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 type ReminderChoice = { kind: 'off' } | { kind: 'day'; day: number } | { kind: 'daily' };
 
@@ -56,7 +57,7 @@ const WeightSettingsScreen: React.FC = () => {
       await refreshProfile();
     } catch (err: any) {
       setChoice(previous);
-      toast.error(err.message || 'Не успеа зачувувањето.');
+      toast.error(toUserMessage(err, 'Не успеа зачувувањето.'));
     } finally {
       setSaving(false);
     }

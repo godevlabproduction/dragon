@@ -34,6 +34,7 @@ import { RootStackParamList } from '../../navigation/types';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 const MONTHS_MK = ['јануари', 'февруари', 'март', 'април', 'мај', 'јуни', 'јули', 'август', 'септември', 'октомври', 'ноември', 'декември'];
 
@@ -63,7 +64,7 @@ const MiniProfileContent: React.FC = () => {
       console.log('👤 Mini profile loaded:', (result as MiniProfile)?.username);
     } catch (err: any) {
       console.error('❌ Error loading mini profile:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

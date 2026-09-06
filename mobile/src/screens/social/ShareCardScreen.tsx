@@ -68,7 +68,7 @@ const ShareCardScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />

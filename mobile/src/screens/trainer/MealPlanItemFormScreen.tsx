@@ -6,12 +6,12 @@
  */
 
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, FlatList } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, FlatList, KeyboardAvoidingView, Platform, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect, RouteProp } from '@react-navigation/native';
 import { Image as ExpoImage } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { ChevronLeft, ImagePlus, Plus, Pencil, UtensilsCrossed, CheckCircle } from 'lucide-react-native';
+import { ChevronLeft, ImagePlus, Plus, Pencil, UtensilsCrossed, CheckCircle, X } from 'lucide-react-native';
 import { Button, Input, ErrorMessage, IconButton, useToast } from '../../components/common';
 import FoodListCard, { macroLine } from '../../components/nutrition/FoodListCard';
 import { useMealPlanBuilder, uploadMealImage } from '../../hooks/useMealPlanBuilder';
@@ -23,7 +23,8 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
-import { Food, MealTemplate } from '../../types/database';
+import { Food, MealComponent, MealTemplate } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -58,6 +59,13 @@ const MealPlanItemFormScreen: React.FC = () => {
   const [carbs, setCarbs] = useState(editingItem?.carbs_g != null ? String(editingItem.carbs_g) : '');
   const [fat, setFat] = useState(editingItem?.fat_g != null ? String(editingItem.fat_g) : '');
   const [notes, setNotes] = useState(editingItem?.notes ?? '');
+  // Bug (22 Aug 2026): this form never had a field for prep_notes (the
+  // coach's actual cooking instructions) — only "Белешка" (the separate,
+  // short `notes` column). prep_notes only ever got set as a byproduct of
+  // picking a saved meal template (see the template-pick handler below);
+  // once an item existed, this screen could never show or edit it again,
+  // matching web's identical gap in MealPlansPage.tsx's MealEditor.
+  const [prepNotes, setPrepNotes] = useState(editingItem?.prep_notes ?? '');
   const [imageUrl, setImageUrl] = useState<string | null>(editingItem?.image_url ?? null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -67,6 +75,91 @@ const MealPlanItemFormScreen: React.FC = () => {
   const [foodQuery, setFoodQuery] = useState('');
   const [selectedFood, setSelectedFood] = useState<Food | null>(null);
   const [grams, setGrams] = useState('100');
+
+  // Ingredient breakdown for this specific plan item — independent copy of
+  // whatever template it came from (if any), fully editable per-instance
+  // per-grams so a client can get a bigger/smaller portion without
+  // touching the shared meal_templates row.
+  const [components, setComponents] = useState<MealComponent[]>(editingItem?.components ?? []);
+  const [compQuery, setCompQuery] = useState('');
+  const [compPicked, setCompPicked] = useState<Food | null>(null);
+  const [compGrams, setCompGrams] = useState('100');
+  const { results: compResults, search: searchCompFoods, loading: compFoodsLoading } = useFoods();
+
+  const componentTotals = React.useMemo(
+    () =>
+      components.reduce(
+        (acc, c) => ({
+          kcal: acc.kcal + c.kcal,
+          protein: acc.protein + c.protein,
+          carbs: acc.carbs + c.carbs,
+          fat: acc.fat + c.fat,
+        }),
+        { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+      ),
+    [components]
+  );
+
+  const addComponent = () => {
+    if (!compPicked) return;
+    const g = Number(compGrams.trim().replace(',', '.'));
+    if (!Number.isFinite(g) || g <= 0) {
+      toast.error('Внесете важечки број на грамови.');
+      return;
+    }
+    setComponents(prev => [
+      ...prev,
+      {
+        food_id: compPicked.id,
+        name: compPicked.name_mk,
+        grams: g,
+        kcal: Math.round((compPicked.kcal_per_100 * g) / 100),
+        protein: round1((compPicked.protein_per_100 * g) / 100),
+        carbs: round1((compPicked.carbs_per_100 * g) / 100),
+        fat: round1((compPicked.fat_per_100 * g) / 100),
+      },
+    ]);
+    setCompQuery('');
+    setCompPicked(null);
+    setCompGrams('100');
+  };
+
+  const removeComponent = (index: number) => {
+    setComponents(prev => prev.filter((_, i) => i !== index));
+  };
+
+  // Rescale one already-added ingredient to a new gram amount — derives the
+  // per-100g rate from what's already stored (kcal/grams*100) rather than
+  // needing a food lookup, since a component only ever keeps the absolute
+  // values, not the source food's rates. Edited one row at a time (index +
+  // draft text) rather than storing in-progress text on the component
+  // itself, since `grams` has to stay a number for everything else that
+  // reads it (display, totals).
+  const [editingGramsIndex, setEditingGramsIndex] = useState<number | null>(null);
+  const [editingGramsText, setEditingGramsText] = useState('');
+
+  const commitComponentGrams = () => {
+    const index = editingGramsIndex;
+    const text = editingGramsText;
+    setEditingGramsIndex(null);
+    if (index === null) return;
+    const newGrams = Number(text.trim().replace(',', '.'));
+    if (!Number.isFinite(newGrams) || newGrams <= 0) return;
+    setComponents(prev =>
+      prev.map((c, i) => {
+        if (i !== index || c.grams <= 0) return c;
+        const ratio = newGrams / c.grams;
+        return {
+          ...c,
+          grams: newGrams,
+          kcal: Math.round(c.kcal * ratio),
+          protein: round1(c.protein * ratio),
+          carbs: round1(c.carbs * ratio),
+          fat: round1(c.fat * ratio),
+        };
+      })
+    );
+  };
 
   const isManualMode = addMode === 'manual';
 
@@ -89,10 +182,15 @@ const MealPlanItemFormScreen: React.FC = () => {
     setCarbs('');
     setFat('');
     setNotes('');
+    setPrepNotes('');
     setImageUrl(null);
     setFoodQuery('');
     setSelectedFood(null);
     setGrams('100');
+    setComponents([]);
+    setCompQuery('');
+    setCompPicked(null);
+    setCompGrams('100');
     setFormError(null);
   };
 
@@ -116,7 +214,7 @@ const MealPlanItemFormScreen: React.FC = () => {
       setImageUrl(url);
     } catch (err: any) {
       console.error('❌ Error uploading meal image:', err);
-      toast.error(err.message || 'Прикачувањето на сликата не успеа.');
+      toast.error(toUserMessage(err, 'Прикачувањето на сликата не успеа.'));
     } finally {
       setUploadingImage(false);
     }
@@ -154,17 +252,26 @@ const MealPlanItemFormScreen: React.FC = () => {
     setFormError(null);
     setSaving(true);
 
-    const caloriesValue = hasCalories ? Math.round(caloriesNumber) : 0;
+    // With ingredients added, they're the source of truth for calories/macros
+    // (like meal_templates already works) — the flat fields above are only
+    // authoritative when there's no breakdown.
+    const hasComponents = components.length > 0;
+    const caloriesValue = hasComponents ? Math.round(componentTotals.kcal) : hasCalories ? Math.round(caloriesNumber) : 0;
+    const proteinFinal = hasComponents ? round1(componentTotals.protein) : proteinValue ?? null;
+    const carbsFinal = hasComponents ? round1(componentTotals.carbs) : carbsValue ?? null;
+    const fatFinal = hasComponents ? round1(componentTotals.fat) : fatValue ?? null;
 
     const result = editingItem
       ? await updateItem(editingItem.id, {
           name: trimmedName,
           calories: caloriesValue,
-          protein_g: proteinValue ?? null,
-          carbs_g: carbsValue ?? null,
-          fat_g: fatValue ?? null,
+          protein_g: proteinFinal,
+          carbs_g: carbsFinal,
+          fat_g: fatFinal,
           notes: notes.trim() || null,
+          prep_notes: prepNotes.trim() || null,
           image_url: imageUrl,
+          components,
         })
       : await addItem({
           plan_id: planId,
@@ -172,11 +279,13 @@ const MealPlanItemFormScreen: React.FC = () => {
           slot,
           name: trimmedName,
           calories: caloriesValue,
-          protein_g: proteinValue ?? null,
-          carbs_g: carbsValue ?? null,
-          fat_g: fatValue ?? null,
+          protein_g: proteinFinal,
+          carbs_g: carbsFinal,
+          fat_g: fatFinal,
           notes: notes.trim() || undefined,
+          prep_notes: prepNotes.trim() || undefined,
           image_url: imageUrl,
+          components,
         });
 
     setSaving(false);
@@ -251,6 +360,7 @@ const MealPlanItemFormScreen: React.FC = () => {
         notes: null,
         prep_notes: template.prep_notes,
         image_url: template.image_url,
+        components: template.components,
       });
       setSaving(false);
       if (result.success) {
@@ -272,6 +382,7 @@ const MealPlanItemFormScreen: React.FC = () => {
       fat_g: template.fat_g,
       prep_notes: template.prep_notes,
       image_url: template.image_url,
+      components: template.components,
     });
     if (result.success) {
       setAddedTemplateIds(prev => new Set(prev).add(template.id));
@@ -285,6 +396,7 @@ const MealPlanItemFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -436,16 +548,128 @@ const MealPlanItemFormScreen: React.FC = () => {
             <Input label="Име" required value={name} onChangeText={setName} placeholder="пр. Овесна каша" />
             <Input
               label="Калории"
-              value={calories}
+              value={components.length > 0 ? String(Math.round(componentTotals.kcal)) : calories}
               onChangeText={setCalories}
+              editable={components.length === 0}
               placeholder="незадолжително"
               keyboardType="numeric"
             />
             <View style={styles.macroRow}>
-              <Input label="П (г)" value={protein} onChangeText={setProtein} keyboardType="numeric" containerStyle={styles.macroInput} />
-              <Input label="Ј (г)" value={carbs} onChangeText={setCarbs} keyboardType="numeric" containerStyle={styles.macroInput} />
-              <Input label="М (г)" value={fat} onChangeText={setFat} keyboardType="numeric" containerStyle={styles.macroInput} />
+              <Input
+                label="П (г)"
+                value={components.length > 0 ? String(round1(componentTotals.protein)) : protein}
+                onChangeText={setProtein}
+                editable={components.length === 0}
+                keyboardType="numeric"
+                containerStyle={styles.macroInput}
+              />
+              <Input
+                label="Ј (г)"
+                value={components.length > 0 ? String(round1(componentTotals.carbs)) : carbs}
+                onChangeText={setCarbs}
+                editable={components.length === 0}
+                keyboardType="numeric"
+                containerStyle={styles.macroInput}
+              />
+              <Input
+                label="М (г)"
+                value={components.length > 0 ? String(round1(componentTotals.fat)) : fat}
+                onChangeText={setFat}
+                editable={components.length === 0}
+                keyboardType="numeric"
+                containerStyle={styles.macroInput}
+              />
             </View>
+            {components.length > 0 && (
+              <Text style={styles.macroHelper}>Калориите и макросите се пресметани од состојките подолу.</Text>
+            )}
+
+            <Text style={styles.composerLabel}>Состојки</Text>
+            {components.map((c, i) => (
+              <View key={`${c.food_id}-${i}`} style={styles.componentRow}>
+                <View style={styles.componentInfo}>
+                  <Text style={styles.componentName} numberOfLines={1}>{c.name}</Text>
+                  <Text style={styles.componentMeta}>{c.kcal} кал</Text>
+                </View>
+                <View style={styles.componentGramsWrap}>
+                  <TextInput
+                    style={styles.componentGramsInput}
+                    value={editingGramsIndex === i ? editingGramsText : String(c.grams)}
+                    onFocus={() => {
+                      setEditingGramsIndex(i);
+                      setEditingGramsText(String(c.grams));
+                    }}
+                    onChangeText={setEditingGramsText}
+                    onBlur={commitComponentGrams}
+                    keyboardType="numeric"
+                    selectTextOnFocus
+                  />
+                  <Text style={styles.componentGramsUnit}>г</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => removeComponent(i)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Отстрани ${c.name}`}
+                >
+                  <X size={18} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ))}
+
+            <Input
+              placeholder="Пребарај состојка…"
+              value={compQuery}
+              onChangeText={text => {
+                setCompQuery(text);
+                setCompPicked(null);
+                searchCompFoods(text);
+              }}
+            />
+            {!compPicked && compQuery.trim().length >= 2 && (
+              <View style={styles.foodResults}>
+                {compFoodsLoading && <Text style={styles.macroHelper}>Пребарување...</Text>}
+                {!compFoodsLoading && compResults.length === 0 && (
+                  <Text style={styles.macroHelper}>Нема резултати.</Text>
+                )}
+                {compResults.map(food => (
+                  <FoodListCard
+                    key={food.id}
+                    title={food.name_mk}
+                    macros={`${macroLine({
+                      calories: food.kcal_per_100,
+                      protein_g: food.protein_per_100,
+                      carbs_g: food.carbs_per_100,
+                      fat_g: food.fat_per_100,
+                    })} · на 100 г`}
+                    onPress={() => {
+                      setCompPicked(food);
+                      setCompGrams('100');
+                    }}
+                    accessibilityLabel={`Избери ${food.name_mk}`}
+                    trailing={<Plus size={17} color={colors.primary} />}
+                  />
+                ))}
+              </View>
+            )}
+            {compPicked && (
+              <View style={styles.selectedFoodBox}>
+                <View style={styles.selectedFoodHeader}>
+                  <Text style={styles.selectedFoodName}>{compPicked.name_mk}</Text>
+                  <TouchableOpacity
+                    onPress={() => setCompPicked(null)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel="Промени состојка"
+                  >
+                    <Text style={styles.changeFoodText}>Промени</Text>
+                  </TouchableOpacity>
+                </View>
+                <Input label="Грами" value={compGrams} onChangeText={setCompGrams} keyboardType="numeric" placeholder="100" />
+                <Button title="Додади состојка" onPress={addComponent} variant="secondary" fullWidth style={{ marginTop: SPACING.sm }} />
+              </View>
+            )}
+
             <Input
               label="Белешка"
               value={notes}
@@ -453,6 +677,14 @@ const MealPlanItemFormScreen: React.FC = () => {
               placeholder="незадолжително"
               multiline
               numberOfLines={2}
+            />
+            <Input
+              label="Начин на подготовка"
+              value={prepNotes}
+              onChangeText={setPrepNotes}
+              placeholder="незадолжително · чекори за подготовка на оброкот"
+              multiline
+              numberOfLines={3}
             />
           </>
         ) : (
@@ -487,6 +719,8 @@ const MealPlanItemFormScreen: React.FC = () => {
                       setSelectedFood(food);
                       setGrams('100');
                     }}
+                    accessibilityLabel={`Избери ${food.name_mk}`}
+                    trailing={<Plus size={17} color={colors.primary} />}
                   />
                 ))}
               </View>
@@ -541,6 +775,7 @@ const MealPlanItemFormScreen: React.FC = () => {
           />
         </View>
       )}
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -556,6 +791,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',
@@ -733,6 +971,67 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.textMuted,
     marginTop: -SPACING.sm,
     marginBottom: SPACING.md,
+  },
+  composerLabel: {
+    fontFamily: FONTS.bodyBold,
+    fontSize: FONTS.sizes.xs,
+    letterSpacing: 0.5,
+    color: c.textMuted,
+    textTransform: 'uppercase',
+    marginBottom: SPACING.sm,
+  },
+  componentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: c.surface,
+    borderRadius: BORDER_RADIUS.md,
+    borderWidth: 1,
+    borderColor: c.border,
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.xs,
+  },
+  componentInfo: {
+    flex: 1,
+    marginRight: SPACING.sm,
+  },
+  componentName: {
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.sm,
+    color: c.text,
+  },
+  componentMeta: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.xxs,
+    color: c.textMuted,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  componentGramsWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginRight: SPACING.md,
+  },
+  componentGramsInput: {
+    width: 48,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: BORDER_RADIUS.sm,
+    borderWidth: 1,
+    borderColor: c.border,
+    backgroundColor: c.surfaceHigh,
+    color: c.text,
+    fontFamily: FONTS.bodyMedium,
+    fontSize: FONTS.sizes.sm,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  componentGramsUnit: {
+    fontFamily: FONTS.body,
+    fontSize: FONTS.sizes.xs,
+    color: c.textMuted,
   },
   foodResults: {
     marginBottom: SPACING.md,

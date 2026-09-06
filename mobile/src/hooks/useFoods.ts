@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { Food } from '../types/database';
+import { toUserMessage } from '../utils/errors';
 
 export const useFoods = () => {
   const [results, setResults] = useState<Food[]>([]);
@@ -70,6 +71,6 @@ export const createFood = async (
     })
     .select()
     .single();
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: toUserMessage(error) };
   return { success: true, food: data as Food };
 };

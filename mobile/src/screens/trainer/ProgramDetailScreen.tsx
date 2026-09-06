@@ -36,6 +36,7 @@ import type { AppColors } from '../../theme/palettes';
 import type { Workout, WorkoutExercise } from '../../types/database';
 import type { RootStackParamList } from '../../navigation/types';
 import { AmbientBackground } from '../../components/ui/Glass';
+import { toUserMessage } from '../../utils/errors';
 
 type ProgramDetailParams = {
   ProgramDetail: { programId: string; programName: string };
@@ -84,7 +85,7 @@ const ProgramDetailScreen: React.FC = () => {
       setWorkouts(rows);
     } catch (err: any) {
       console.error('❌ Error fetching workouts:', err);
-      setError(err.message || 'Не успеа вчитувањето на тренинзите.');
+      setError(toUserMessage(err, 'Не успеа вчитувањето на тренинзите.'));
     } finally {
       setLoading(false);
     }
@@ -153,7 +154,7 @@ const ProgramDetailScreen: React.FC = () => {
       (navigation as any).navigate('WorkoutForm', { programId, workout: newWorkout });
     } catch (err: any) {
       console.error('❌ Error duplicating workout:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа копирањето на тренингот.');
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа копирањето на тренингот.'));
     } finally {
       setDuplicatingId(null);
     }
@@ -180,7 +181,7 @@ const ProgramDetailScreen: React.FC = () => {
               await fetchWorkouts();
             } catch (err: any) {
               console.error('❌ Error deleting workout:', err);
-              Alert.alert('Грешка', err.message || 'Не успеа бришењето на тренингот.');
+              Alert.alert('Грешка', toUserMessage(err, 'Не успеа бришењето на тренингот.'));
             }
           },
         },
@@ -229,7 +230,7 @@ const ProgramDetailScreen: React.FC = () => {
     } catch (err: any) {
       console.error('❌ Error reordering workout exercises:', err);
       setWorkouts(previousWorkouts);
-      toast.error(err.message || 'Не успеа промената на редоследот.');
+      toast.error(toUserMessage(err, 'Не успеа промената на редоследот.'));
     }
   };
 
@@ -252,7 +253,7 @@ const ProgramDetailScreen: React.FC = () => {
             await fetchWorkouts();
           } catch (err: any) {
             console.error('❌ Error removing workout exercise:', err);
-            Alert.alert('Грешка', err.message || 'Не успеа отстранувањето на вежбата.');
+            Alert.alert('Грешка', toUserMessage(err, 'Не успеа отстранувањето на вежбата.'));
           }
         },
       },

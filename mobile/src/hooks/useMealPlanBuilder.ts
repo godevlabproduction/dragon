@@ -11,9 +11,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as FileSystem from 'expo-file-system/legacy';
 import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../services/supabase';
-import { MealPlan, MealPlanItem, MealSlot } from '../types/database';
+import { MealComponent, MealPlan, MealPlanItem, MealSlot } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 const MEAL_IMAGES_BUCKET = 'meal-images';
 
@@ -83,7 +84,7 @@ export const useMealPlanBuilder = () => {
   const addItem = async (input: {
     plan_id: string; weekday: number; slot: MealSlot; name: string;
     calories?: number | null; protein_g?: number | null; carbs_g?: number | null; fat_g?: number | null; notes?: string;
-    prep_notes?: string | null; image_url?: string | null;
+    prep_notes?: string | null; image_url?: string | null; components?: MealComponent[];
   }) => {
     const sort_order = itemsFor(input.plan_id).filter(
       (i) => i.weekday === input.weekday && i.slot === input.slot
@@ -122,7 +123,7 @@ export const useMealPlanBuilder = () => {
         // The delete above already emptied the target day server-side;
         // refetch so the UI doesn't keep showing the stale items.
         await refetch();
-        return { success: false, error: error.message };
+        return { success: false, error: toUserMessage(error) };
       }
     }
     await refetch();
@@ -196,7 +197,7 @@ export const useMealPlanBuilder = () => {
       const { error } = await supabase.from('meal_plan_assignments').insert({
         plan_id: planId, user_id: userId, assigned_by: user.id,
       });
-      if (error) return { success: false, assigned, error: error.message };
+      if (error) return { success: false, assigned, error: toUserMessage(error) };
       assigned += 1;
     }
     return { success: true, assigned };

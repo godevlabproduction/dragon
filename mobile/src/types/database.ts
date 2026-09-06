@@ -326,6 +326,10 @@ export interface MealTemplate {
   components: MealComponent[];
   prep_notes: string | null;
   image_url: string | null;
+  /** Freeform coach label ("Пред тренинг" etc.) for grouping the client-
+   * facing library into sub-sections. Only meaningful for trainer-authored
+   * rows — a client's own personal recipes stay a flat list. */
+  category: string | null;
   created_at: string;
 }
 
@@ -352,6 +356,10 @@ export interface MealPlanItem {
   prep_notes: string | null;
   /** Meal photo copied from the coach's meal template (R2 public URL). */
   image_url?: string | null;
+  /** Ingredient breakdown, copied from a meal_templates row when picked and
+   *  independently editable from there — same shape/pattern as
+   *  MealTemplate.components. */
+  components: MealComponent[];
   sort_order: number;
   created_at: string;
 }
@@ -378,4 +386,14 @@ export interface ExerciseHistoryPoint {
   logged_at: string;
   top_weight_kg: number;
   top_reps: number;
+}
+
+export interface CoachStory {
+  id: string;
+  trainer_id: string;
+  hero_photo_url: string | null;
+  bio: string | null;
+  achievements: string[];
+  quotes: string[];
+  updated_at: string;
 }

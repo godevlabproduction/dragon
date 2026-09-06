@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { ChevronLeft } from 'lucide-react-native';
@@ -17,6 +17,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import type { DifficultyLevel } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 const DIFFICULTY_OPTIONS: { value: DifficultyLevel; label: string }[] = [
   { value: 'beginner', label: 'Почетник' },
@@ -82,8 +83,8 @@ const ProgramFormScreen: React.FC = () => {
       navigation.replace('ProgramDetail', { programId: newProgram.id, programName: newProgram.name });
     } catch (err: any) {
       console.error('❌ Error creating program:', err);
-      setFormError(err.message || 'Не успеа креирањето на програмата.');
-      Alert.alert('Грешка', err.message || 'Не успеа креирањето на програмата.');
+      setFormError(toUserMessage(err, 'Не успеа креирањето на програмата.'));
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа креирањето на програмата.'));
     } finally {
       setSaving(false);
     }
@@ -93,6 +94,7 @@ const ProgramFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -157,6 +159,7 @@ const ProgramFormScreen: React.FC = () => {
       <View style={styles.footer}>
         <Button title="Креирај програма" onPress={handleCreateProgram} variant="primary" fullWidth loading={saving} />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -172,6 +175,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

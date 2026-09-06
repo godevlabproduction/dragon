@@ -4,6 +4,7 @@
  */
 
 export type HomeCardKey =
+  | 'coach'
   | 'workout'
   | 'weeklygoal'
   | 'calories'
@@ -23,6 +24,7 @@ export interface HomeLayoutItem {
 
 /** Canonical order + default visibility for a brand-new user (or null layout). */
 export const DEFAULT_HOME_LAYOUT: HomeLayoutItem[] = [
+  { key: 'coach', visible: true },
   { key: 'workout', visible: true },
   { key: 'weeklygoal', visible: true },
   { key: 'calories', visible: true },

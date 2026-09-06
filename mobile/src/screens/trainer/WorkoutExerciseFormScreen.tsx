@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft } from 'lucide-react-native';
@@ -16,6 +16,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import type { SetDetail } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 interface SetRowInput {
   weightKg: string;
@@ -119,7 +120,7 @@ const WorkoutExerciseFormScreen: React.FC = () => {
       navigation.goBack();
     } catch (err: any) {
       console.error('❌ Error saving workout exercise:', err);
-      setFormError(err.message || 'Не успеа зачувувањето на вежбата.');
+      setFormError(toUserMessage(err, 'Не успеа зачувувањето на вежбата.'));
     } finally {
       setSaving(false);
     }
@@ -129,6 +130,7 @@ const WorkoutExerciseFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -193,6 +195,7 @@ const WorkoutExerciseFormScreen: React.FC = () => {
       <View style={styles.footer}>
         <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -208,6 +211,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

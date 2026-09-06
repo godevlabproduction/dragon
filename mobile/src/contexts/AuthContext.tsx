@@ -12,6 +12,7 @@ import React, { createContext, useState, useEffect, useContext, useMemo, useCall
 import { AppState } from 'react-native';
 import { supabase } from '../services/supabase';
 import * as authService from '../services/auth';
+import { toUserMessage } from '../utils/errors';
 import { Session, User } from '@supabase/supabase-js';
 
 interface Profile {
@@ -148,7 +149,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // A heartbeat column rather than a realtime presence channel · robust
   // across multiple devices/tabs with no join/leave/rejoin bookkeeping.
   useEffect(() => {
-    if (!user) return;
+    // L1: guest mode sets a local-only `user` with a nonexistent UUID
+    // (GUEST_USER_ID) — the heartbeat would otherwise fire every 90s
+    // trying to update a profiles row that doesn't exist (RLS rejects the
+    // write; no data exposure, just pointless traffic and a wrong mental
+    // model for the guest path).
+    if (!user || isGuestRef.current) return;
     const stamp = () => {
       supabase.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', user.id).then();
     };
@@ -261,7 +267,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } catch (error: any) {
       return {
         success: false,
-        error: error.message || 'Sign in failed',
+        error: toUserMessage(error, 'Sign in failed'),
       };
     } finally {
       setLoading(false);
@@ -292,7 +298,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } catch (error: any) {
       return {
         success: false,
-        error: error.message || 'Sign up failed',
+        error: toUserMessage(error, 'Sign up failed'),
       };
     } finally {
       setLoading(false);

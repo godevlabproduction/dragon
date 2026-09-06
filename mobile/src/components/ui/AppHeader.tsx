@@ -45,19 +45,12 @@ export const AppHeader: React.FC = () => {
 
   return (
     <View style={styles.row}>
-      <TouchableOpacity
-        style={styles.identity}
-        activeOpacity={0.8}
-        onPress={() => navigation.navigate('Profile')}
-      >
-        <Avatar imageUrl={profile?.avatar_url} name={name} size={38} />
-        <View style={styles.greeting}>
-          <Text style={styles.greetingLabel}>Добредојде назад,</Text>
-          <Text style={styles.greetingName} numberOfLines={1}>
-            {name}
-          </Text>
-        </View>
-      </TouchableOpacity>
+      <View style={styles.greeting}>
+        <Text style={styles.greetingLabel}>Добредојде назад,</Text>
+        <Text style={styles.greetingName} numberOfLines={1}>
+          {name}
+        </Text>
+      </View>
 
       <View style={styles.actions}>
         {streak > 0 && (
@@ -71,6 +64,13 @@ export const AppHeader: React.FC = () => {
             <Text style={styles.streakChipText}>{streak}</Text>
           </TouchableOpacity>
         )}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('Profile')}
+          accessibilityLabel="Профил"
+        >
+          <Avatar imageUrl={profile?.avatar_url} name={name} size={36} showBorder borderColor={colors.primary} />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.chatButton}
           onPress={openChat}
@@ -98,12 +98,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     paddingTop: 2,
     paddingBottom: 10,
   },
-  identity: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
-  },
   avatar: {
     width: 38,
     height: 38,
@@ -129,7 +123,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   greeting: {
     flex: 1,
     minWidth: 0,
-    marginLeft: 10,
   },
   greetingLabel: {
     fontSize: 11,

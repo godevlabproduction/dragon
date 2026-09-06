@@ -16,6 +16,7 @@ import { Button, Input, ErrorMessage } from '../../components/common';
 import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { toUserMessage } from '../../utils/errors';
 
 type FitnessGoal = 'lose_weight' | 'build_muscle' | 'endurance';
 type ExperienceLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -176,7 +177,7 @@ const OnboardingGate: React.FC = () => {
       await refreshProfile();
       // Modal closes automatically once profile.fitness_goal is set.
     } catch (err: any) {
-      setError(err.message || 'Неуспешно зачувување.');
+      setError(toUserMessage(err, 'Неуспешно зачувување.'));
     } finally {
       setSaving(false);
     }
@@ -319,7 +320,7 @@ const OnboardingGate: React.FC = () => {
     <Modal visible transparent={false} animationType="fade" onRequestClose={() => {}}>
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View style={styles.header}>
           {step > 0 ? (

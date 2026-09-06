@@ -8,6 +8,7 @@
  */
 
 import { supabase } from './supabase';
+import { toUserMessage } from '../utils/errors';
 
 export interface AuthError {
   message: string;
@@ -40,11 +41,11 @@ const verifyReviewLogin = async (
       refresh_token: data.refresh_token,
     });
     if (sessionError) {
-      return { success: false, error: { message: sessionError.message } };
+      return { success: false, error: { message: toUserMessage(sessionError, 'Verification failed') } };
     }
     return { success: true, userId: data.user_id };
   } catch (error: any) {
-    return { success: false, error: { message: error.message || 'Verification failed' } };
+    return { success: false, error: { message: toUserMessage(error, 'Verification failed') } };
   }
 };
 
@@ -77,15 +78,15 @@ export const sendOtp = async (
     if (error) {
       const message = /not allowed|signups/i.test(error.message)
         ? 'Не постои сметка со овој email. Регистрирајте се прво.'
-        : error.message;
+        : toUserMessage(error, 'Неуспешно испраќање на код.');
       return { success: false, error: { message, code: error.name } };
     }
 
-    console.log('📧 OTP sent to:', email);
+    console.log('📧 OTP sent'); // M1: not logging the address
     return { success: true };
   } catch (error: any) {
     console.error('❌ Error sending OTP:', error);
-    return { success: false, error: { message: error.message || 'Failed to send code' } };
+    return { success: false, error: { message: toUserMessage(error, 'Неуспешно испраќање на код.') } };
   }
 };
 
@@ -107,7 +108,7 @@ export const verifyOtp = async (
     if (error || !data.user) {
       return {
         success: false,
-        error: { message: error?.message || 'Verification failed', code: error?.name },
+        error: { message: toUserMessage(error, 'Неточен или истечен код.'), code: error?.name },
       };
     }
 
@@ -123,7 +124,7 @@ export const verifyOtp = async (
     return { success: true, userId: data.user.id };
   } catch (error: any) {
     console.error('❌ Error verifying OTP:', error);
-    return { success: false, error: { message: error.message || 'Verification failed' } };
+    return { success: false, error: { message: toUserMessage(error, 'Verification failed') } };
   }
 };
 
@@ -144,7 +145,7 @@ export const signInWithPassword = async (
       return {
         success: false,
         error: {
-          message: error.message,
+          message: toUserMessage(error, 'Failed to sign in'),
           code: error.name,
         },
       };
@@ -169,7 +170,7 @@ export const signInWithPassword = async (
     return {
       success: false,
       error: {
-        message: error.message || 'Failed to sign in',
+        message: toUserMessage(error, 'Failed to sign in'),
       },
     };
   }
@@ -201,7 +202,7 @@ export const signUp = async (
       return {
         success: false,
         error: {
-          message: error.message,
+          message: toUserMessage(error, 'Failed to sign up'),
           code: error.name,
         },
       };
@@ -241,7 +242,7 @@ export const signUp = async (
     return {
       success: false,
       error: {
-        message: error.message || 'Failed to sign up',
+        message: toUserMessage(error, 'Failed to sign up'),
       },
     };
   }
@@ -305,7 +306,7 @@ export const ensureProfile = async (
     return {
       success: false,
       error: {
-        message: error.message || 'Failed to create profile',
+        message: toUserMessage(error, 'Failed to create profile'),
       },
     };
   }
@@ -341,7 +342,7 @@ export const getCurrentProfile = async (): Promise<{
     return {
       data: null,
       error: {
-        message: error.message || 'Failed to fetch profile',
+        message: toUserMessage(error, 'Failed to fetch profile'),
       },
     };
   }
@@ -358,6 +359,13 @@ export const signOut = async (): Promise<{ success: boolean; error?: AuthError }
       throw error;
     }
 
+    // M2: offline-cached health/chat data (weekly plan, exercises,
+    // progress, messages) shouldn't linger on device after sign-out. The
+    // sync queue (not-yet-uploaded actions) is deliberately left alone —
+    // clearing it here would silently lose real unsynced data.
+    const { clearCache } = await import('./offline');
+    await clearCache();
+
     console.log('✅ User signed out');
     return { success: true };
   } catch (error: any) {
@@ -365,7 +373,7 @@ export const signOut = async (): Promise<{ success: boolean; error?: AuthError }
     return {
       success: false,
       error: {
-        message: error.message || 'Failed to sign out',
+        message: toUserMessage(error, 'Failed to sign out'),
       },
     };
   }

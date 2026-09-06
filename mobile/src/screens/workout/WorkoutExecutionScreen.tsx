@@ -19,6 +19,8 @@ import {
   TextInput,
   ActivityIndicator,
   Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -1087,6 +1089,7 @@ const WorkoutExecutionScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.container}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -1548,6 +1551,7 @@ const WorkoutExecutionScreen: React.FC = () => {
         }}
         onCancel={() => setTrimConfirm(null)}
       />
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -1561,6 +1565,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',

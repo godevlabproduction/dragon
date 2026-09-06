@@ -144,7 +144,11 @@ export const APP_CONFIG = {
 export const YOUTUBE_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,20}$/;
+// Latin AND Cyrillic (Ѐ-ӿ covers Macedonian) — the app's own UI is
+// entirely Cyrillic, so a Latin-only pattern rejected exactly the usernames
+// real users would naturally type (e.g. "Бети"), despite the error message
+// itself just saying "letters", not "Latin letters".
+export const USERNAME_REGEX = /^[a-zA-Z0-9_Ѐ-ӿ]{3,20}$/;
 
 export const WORKOUT_REST_DEFAULT = 60; // seconds
 export const WORKOUT_TIMER_INTERVAL = 1000; // ms

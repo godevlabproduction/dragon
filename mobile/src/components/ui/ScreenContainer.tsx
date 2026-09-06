@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Reanimated, {
@@ -120,6 +121,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ContentWrapper
           {...scrollProps}
           {...(scrollable && refreshControl ? { refreshControl } : {})}
@@ -162,6 +164,7 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
             children
           )}
         </ContentWrapper>
+        </KeyboardAvoidingView>
 
         {hasGlassHeader && (
           <View
@@ -199,6 +202,9 @@ const makeStyles = (c: AppColors, isDark: boolean) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   content: {
     flex: 1,

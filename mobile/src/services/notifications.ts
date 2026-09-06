@@ -55,7 +55,7 @@ export const registerForPushNotifications = async (): Promise<string | null> => 
       })
     ).data;
 
-    console.log('📱 Expo push token:', token);
+    console.log('📱 Expo push token acquired'); // M1: not logging the raw token
 
     // Save token to Supabase
     await savePushToken(token);

@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft, Check, Upload, X, Film } from 'lucide-react-native';
@@ -21,6 +21,7 @@ import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
 import type { DifficultyLevel } from '../../types/database';
 import { uploadExerciseMedia } from '../../services/r2Upload';
+import { toUserMessage } from '../../utils/errors';
 
 const SELECTABLE_MUSCLE_GROUPS = MUSCLE_GROUPS_MK.filter(group => group !== 'Сите');
 
@@ -142,7 +143,7 @@ const ExerciseFormScreen: React.FC = () => {
       navigation.goBack();
     } catch (err: any) {
       console.error('❌ Error saving exercise:', err);
-      setFormError(err.message || 'Неуспешно зачувување на вежбата.');
+      setFormError(toUserMessage(err, 'Неуспешно зачувување на вежбата.'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +162,7 @@ const ExerciseFormScreen: React.FC = () => {
       console.error('❌ Error deleting exercise:', err);
       const message = err?.code === '23503'
         ? 'Вежбата се користи во тренинг и не може да се избрише.'
-        : err.message || 'Неуспешно бришење на вежбата.';
+        : toUserMessage(err, 'Неуспешно бришење на вежбата.');
       setFormError(message);
     } finally {
       setDeleting(false);
@@ -172,6 +173,7 @@ const ExerciseFormScreen: React.FC = () => {
     <View style={styles.root}>
       <AmbientBackground />
       <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
           <ChevronLeft size={26} color={colors.text} />
@@ -324,6 +326,7 @@ const ExerciseFormScreen: React.FC = () => {
           void performDelete();
         }}
       />
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   );
@@ -339,6 +342,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  flex: {
+    flex: 1,
   },
   headerRow: {
     flexDirection: 'row',

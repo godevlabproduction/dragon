@@ -237,7 +237,7 @@ const DmChatContent: React.FC = () => {
     <ScreenContainer loading={loading} error={error} scrollable={false} hasDock={false}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={10}
       >
         <View style={styles.headerRow}>

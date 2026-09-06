@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
 import { Friendship, PublicProfile } from '../types/social';
+import { toUserMessage } from '../utils/errors';
 
 export const useFriends = () => {
   const { user } = useAuthContext();
@@ -53,7 +54,7 @@ export const useFriends = () => {
       console.log('👥 Friendships loaded:', rows.length);
     } catch (err: any) {
       console.error('❌ Error fetching friendships:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

@@ -42,6 +42,7 @@ import { FONTS, SPACING, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK, PHOTO_TYPE_LABE
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { Program, ProgressEntry, Workout, SetData, NutritionEntry } from '../../types/database';
+import { toUserMessage } from '../../utils/errors';
 
 type TrainerClientDetailParams = {
   TrainerClientDetail: { clientId: string; clientName: string };
@@ -165,7 +166,7 @@ function PlanCard({
       onSaved();
     } catch (err: any) {
       console.error('❌ Error saving note:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа зачувувањето на забелешката.');
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа зачувувањето на забелешката.'));
     } finally {
       setSavingNote(false);
     }
@@ -420,7 +421,7 @@ const TrainerClientDetailContent: React.FC = () => {
       }
     } catch (err: any) {
       console.error('❌ Error fetching client detail:', err);
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -485,7 +486,7 @@ const TrainerClientDetailContent: React.FC = () => {
       await fetchData();
     } catch (err: any) {
       console.error('❌ Error assigning program:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа доделувањето на програмата.');
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа доделувањето на програмата.'));
     } finally {
       setAssigning(false);
     }
@@ -530,7 +531,7 @@ const TrainerClientDetailContent: React.FC = () => {
               await fetchData();
             } catch (err: any) {
               console.error('❌ Error removing program:', err);
-              Alert.alert('Грешка', err.message || 'Не успеа отстранувањето.');
+              Alert.alert('Грешка', toUserMessage(err, 'Не успеа отстранувањето.'));
             } finally {
               setRemovingPlanId(null);
             }
@@ -575,7 +576,7 @@ const TrainerClientDetailContent: React.FC = () => {
       await fetchData();
     } catch (err: any) {
       console.error('❌ Error moving workout day:', err);
-      Alert.alert('Грешка', err.message || 'Преместувањето не успеа.');
+      Alert.alert('Грешка', toUserMessage(err, 'Преместувањето не успеа.'));
     } finally {
       setMoving(false);
     }
@@ -600,7 +601,7 @@ const TrainerClientDetailContent: React.FC = () => {
               await fetchData();
             } catch (err: any) {
               console.error('❌ Error assigning meal plan:', err);
-              Alert.alert('Грешка', err.message || 'Не успеа доделувањето на планот.');
+              Alert.alert('Грешка', toUserMessage(err, 'Не успеа доделувањето на планот.'));
               // assign() may have deactivated the old assignment before the
               // insert failed · refetch so the screen reflects the real DB
               // state instead of keeping the old plan on display.
@@ -631,7 +632,7 @@ const TrainerClientDetailContent: React.FC = () => {
               await fetchData();
             } catch (err: any) {
               console.error('❌ Error unassigning meal plan:', err);
-              Alert.alert('Грешка', err.message || 'Не успеа отстранувањето на планот.');
+              Alert.alert('Грешка', toUserMessage(err, 'Не успеа отстранувањето на планот.'));
             } finally {
               setUnassigningMeal(false);
             }
@@ -672,7 +673,7 @@ const TrainerClientDetailContent: React.FC = () => {
       navigate('Chat', { conversationId, title: clientName });
     } catch (err: any) {
       console.error('❌ Error starting conversation:', err);
-      Alert.alert('Грешка', err.message || 'Не успеа отворањето на разговорот.');
+      Alert.alert('Грешка', toUserMessage(err, 'Не успеа отворањето на разговорот.'));
     } finally {
       setStartingChat(false);
     }
