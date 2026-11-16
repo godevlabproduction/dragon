@@ -38,3 +38,6 @@ yarn-error.log*
 .vercel
 .env*
 !.env.example
+
+supabase/.temp/
+**/supabase/.temp/

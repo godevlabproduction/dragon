@@ -1,20 +1,33 @@
 /**
- * review-login. App Store / Play Store reviewer sign-in for the mobile app's
- * passwordless OTP flow (reviewers have no inbox to receive a real code).
+ * review-login. Fixed-code sign-in for the mobile app's passwordless OTP
+ * flow, for a small allowlist of accounts that can't (or shouldn't have
+ * to) wait for a real emailed code:
+ *   - the App Store / Play Store reviewer account (no inbox), and
+ *   - the coach's own account (requested 9 Sep 2026 so he isn't blocked
+ *     waiting for an email each time; acknowledged as a trade-off — see
+ *     the note at the bottom).
  *
- * The client only knows the reviewer's EMAIL (not sensitive) and the shape
- * of the 6-digit field it already has. The actual code, and the check
- * against it, live ONLY here as project secrets (REVIEW_EMAIL, REVIEW_CODE)
- * — never shipped in the app bundle, and rotatable without a new build.
+ * The client only knows WHICH emails take this path (not sensitive) and
+ * the shape of the 6-digit field it already has. The actual codes, and the
+ * check against them, live ONLY here as project secrets — never shipped in
+ * the app bundle, and rotatable without a new build.
  *
- * On match, mints a real session for the pre-existing seeded reviewer
- * profile via the admin generateLink + verifyOtp(magiclink) pattern (no
- * password grant, nothing guessable beyond the 6-digit code itself, which
- * this endpoint rate-limits by IP well below Supabase's own auth limits).
+ * Secrets:
+ *   FIXED_LOGIN_ACCOUNTS — JSON object {"email":"code", ...}. Preferred.
+ *   REVIEW_EMAIL, REVIEW_CODE — legacy single pair, still honoured as a
+ *     fallback / in addition, so nothing breaks if the JSON isn't set.
+ *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY (auto).
  *
- * Secrets required (set via `supabase secrets set` / MCP):
- *   REVIEW_EMAIL, REVIEW_CODE, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
- *   SUPABASE_ANON_KEY (the last three are auto-provided by Supabase).
+ * On match, mints a real session for the MATCHED account via the admin
+ * generateLink + verifyOtp(magiclink) pattern (no password grant, nothing
+ * guessable beyond the 6-digit code itself, which this endpoint
+ * rate-limits by IP and globally well below Supabase's own auth limits).
+ *
+ * Trade-off note: any allowlisted account is exactly as safe as its fixed
+ * code. For the coach that means whoever learns the code can sign in with
+ * full trainer access to every client's data. The rate limit makes
+ * guessing impractical; it does nothing against the code leaking. Rotate
+ * it (secrets set + no rebuild needed) if it ever does.
  */
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -29,9 +42,8 @@ const json = (body: unknown, status = 200, cors: Record<string, string> = {}) =>
 // functions hit often) can no longer hand an attacker a fresh budget.
 // Two buckets, same shape as before: per-IP (MAX_ATTEMPTS) and a 'global'
 // row (MAX_GLOBAL_ATTEMPTS) so rotating source IPs can't route around the
-// per-IP cap. Only FAILED attempts are recorded — see the fix note this
-// replaced, still true: the reviewer's own successful logins never
-// consume the shared budget.
+// per-IP cap. Only FAILED attempts are recorded — the allowlisted accounts'
+// own successful logins never consume the shared budget.
 const MAX_ATTEMPTS = 8;
 const MAX_GLOBAL_ATTEMPTS = 30;
 const WINDOW_SECONDS = 10 * 60;
@@ -49,6 +61,28 @@ async function recordFailure(admin: ReturnType<typeof createClient>, ip: string)
     admin.rpc('review_login_record_failure', { p_bucket_key: ip, p_window_seconds: WINDOW_SECONDS }),
     admin.rpc('review_login_record_failure', { p_bucket_key: 'global', p_window_seconds: WINDOW_SECONDS }),
   ]);
+}
+
+/** email (lowercased) -> fixed code, merged from the JSON secret and the legacy pair. */
+function loadAccounts(): Map<string, string> {
+  const accounts = new Map<string, string>();
+  const raw = Deno.env.get('FIXED_LOGIN_ACCOUNTS');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [email, code] of Object.entries(parsed)) {
+        if (typeof code === 'string' && code.trim()) accounts.set(email.trim().toLowerCase(), code.trim());
+      }
+    } catch (err) {
+      console.error('review-login: FIXED_LOGIN_ACCOUNTS is not valid JSON', err);
+    }
+  }
+  const legacyEmail = Deno.env.get('REVIEW_EMAIL');
+  const legacyCode = Deno.env.get('REVIEW_CODE');
+  if (legacyEmail && legacyCode && !accounts.has(legacyEmail.trim().toLowerCase())) {
+    accounts.set(legacyEmail.trim().toLowerCase(), legacyCode.trim());
+  }
+  return accounts;
 }
 
 Deno.serve(async (req) => {
@@ -70,23 +104,21 @@ Deno.serve(async (req) => {
 
   const { email, token } = await req.json().catch(() => ({ email: null, token: null }));
 
-  const REVIEW_EMAIL = Deno.env.get('REVIEW_EMAIL');
-  const REVIEW_CODE = Deno.env.get('REVIEW_CODE');
-  if (!REVIEW_EMAIL || !REVIEW_CODE) return respond({ error: 'not configured' }, 500);
+  const accounts = loadAccounts();
+  if (accounts.size === 0) return respond({ error: 'not configured' }, 500);
 
-  if (
-    typeof email !== 'string' ||
-    typeof token !== 'string' ||
-    email.trim().toLowerCase() !== REVIEW_EMAIL.toLowerCase() ||
-    token.trim() !== REVIEW_CODE
-  ) {
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const expectedCode = accounts.get(normalizedEmail);
+  if (!expectedCode || typeof token !== 'string' || token.trim() !== expectedCode) {
     await recordFailure(admin, ip);
     return respond({ error: 'invalid credentials' }, 401);
   }
 
+  // Mint the session for the account that actually matched — not a fixed
+  // one — so each allowlisted email signs in as itself.
   const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
     type: 'magiclink',
-    email: REVIEW_EMAIL,
+    email: normalizedEmail,
   });
   if (linkError || !linkData?.properties?.hashed_token) {
     console.error('review-login: generateLink failed', linkError);

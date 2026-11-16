@@ -22,6 +22,7 @@ import * as Sentry from '@sentry/react-native';
 import { ErrorBoundary, installUnhandledRejectionHandler } from './src/components/ErrorBoundary';
 import { initSentry } from './src/services/errorReporting';
 import AppNavigator from './src/navigation/AppNavigator';
+import { ForceUpdateGate } from './src/components/ForceUpdateGate';
 import {
   registerForPushNotifications,
   scheduleDailyReminders,
@@ -81,6 +82,7 @@ const App = () => {
           <OfflineProvider>
             <ToastProvider>
             <ErrorBoundary>
+            <ForceUpdateGate>
             <NavigationContainer
               ref={navigationRef}
               onReady={() => console.log('🧭 Navigation ready')}
@@ -97,6 +99,7 @@ const App = () => {
             >
               <AppNavigator />
             </NavigationContainer>
+            </ForceUpdateGate>
             </ErrorBoundary>
             </ToastProvider>
             <ThemedStatusBar />

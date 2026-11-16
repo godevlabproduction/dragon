@@ -15,15 +15,18 @@ export interface AuthError {
   code?: string;
 }
 
-// App Store / Play Store review account: this single email signs in with a
-// fixed 6-digit code instead of a real emailed OTP, since reviewers have no
-// way to receive mail. Same UI (email → 6-digit field). The code itself is
-// NOT stored here — only the identifying email, which isn't a secret — the
-// `review-login` edge function holds REVIEW_CODE as a project secret and
-// checks it server-side, so nothing guessable ships in the app bundle, and
-// the code can be rotated any time without a new build.
-const REVIEW_EMAIL = 'godevlabagency@gmail.com';
-const isReviewEmail = (email: string) => email.trim().toLowerCase() === REVIEW_EMAIL;
+// Fixed-code accounts: these emails sign in with a fixed 6-digit code
+// instead of a real emailed OTP — the App Store / Play Store reviewer (no
+// inbox), and the coach's own account (9 Sep 2026: so he isn't stuck waiting
+// for an email each time). Same UI (email → 6-digit field). The codes are
+// NOT stored here — only the identifying emails, which aren't secrets — the
+// `review-login` edge function holds them as the FIXED_LOGIN_ACCOUNTS
+// project secret and checks server-side, so nothing guessable ships in the
+// app bundle, and a code can be rotated any time without a new build.
+// NOTE: an email listed here can ONLY sign in with its fixed code on mobile
+// (no real OTP is ever requested for it).
+const FIXED_CODE_EMAILS = new Set(['godevlabagency@gmail.com', 'coachdragonn@gmail.com']);
+const isReviewEmail = (email: string) => FIXED_CODE_EMAILS.has(email.trim().toLowerCase());
 
 const verifyReviewLogin = async (
   email: string,

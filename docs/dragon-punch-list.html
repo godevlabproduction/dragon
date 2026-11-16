@@ -1,0 +1,631 @@
+<title>Dragon Punch List</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root{
+  --bg:#FAF7F2; --surface:#FFFFFF; --surface-2:#F1ECE3; --border:#E2D9C9;
+  --text:#211C15; --text-muted:#6B6355;
+  --accent:#2E7D74; --accent-soft:#DCEEEB;
+  --critical:#C4342A; --critical-soft:#F7E1DE;
+  --high:#C1662A; --high-soft:#F6E4D3;
+  --medium:#A98423; --medium-soft:#F3EBD3;
+  --low:#5B6B72; --low-soft:#E7ECEE;
+  --deferred:#6E5A9E; --deferred-soft:#EAE4F3;
+  --good:#2F7D53; --good-soft:#E1EFE6;
+  --shadow: 0 1px 2px rgba(33,28,21,.06), 0 4px 14px rgba(33,28,21,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15120D; --surface:#1D1811; --surface-2:#241E15; --border:#362E22;
+    --text:#F3EEE4; --text-muted:#A79A85;
+    --accent:#4FBBAE; --accent-soft:#1D3532;
+    --critical:#F0665C; --critical-soft:#3A1E1B;
+    --high:#F0975A; --high-soft:#3A2A18;
+    --medium:#E8C15C; --medium-soft:#3A3018;
+    --low:#93A3AA; --low-soft:#262E31;
+    --deferred:#B09EDD; --deferred-soft:#2C2438;
+    --good:#6FCB93; --good-soft:#1D3226;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 18px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15120D; --surface:#1D1811; --surface-2:#241E15; --border:#362E22;
+  --text:#F3EEE4; --text-muted:#A79A85;
+  --accent:#4FBBAE; --accent-soft:#1D3532;
+  --critical:#F0665C; --critical-soft:#3A1E1B;
+  --high:#F0975A; --high-soft:#3A2A18;
+  --medium:#E8C15C; --medium-soft:#3A3018;
+  --low:#93A3AA; --low-soft:#262E31;
+  --deferred:#B09EDD; --deferred-soft:#2C2438;
+  --good:#6FCB93; --good-soft:#1D3226;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 18px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box;}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:920px; margin:0 auto; padding:0 20px 96px;}
+a{color:var(--accent);}
+code, .mono{font-family:"IBM Plex Mono", ui-monospace, monospace; font-variant-numeric:tabular-nums;}
+
+/* ---------- header ---------- */
+header.top{
+  position:sticky; top:0; z-index:20;
+  background:color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+}
+.top-inner{max-width:920px; margin:0 auto; padding:18px 20px 14px;}
+.eyebrow{
+  font-family:"IBM Plex Mono"; font-size:11.5px; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--accent); margin:0 0 6px;
+}
+h1{
+  font-family:"IBM Plex Sans Condensed"; font-weight:700; font-size:clamp(26px,4vw,34px);
+  margin:0 0 4px; text-wrap:balance; letter-spacing:-.01em;
+}
+.subtitle{color:var(--text-muted); font-size:13.5px; margin:0 0 16px;}
+.subtitle b{color:var(--text); font-weight:600;}
+
+.progress-row{display:flex; align-items:center; gap:12px; margin-bottom:14px;}
+.progress-track{flex:1; height:8px; border-radius:99px; background:var(--surface-2); overflow:hidden; border:1px solid var(--border);}
+.progress-fill{height:100%; background:var(--accent); width:0%; transition:width .3s ease;}
+.progress-label{font-family:"IBM Plex Mono"; font-size:12.5px; color:var(--text-muted); white-space:nowrap;}
+
+.chipbar{display:flex; flex-wrap:wrap; gap:7px;}
+.chip{
+  font-family:"IBM Plex Mono"; font-size:12px; font-weight:500; letter-spacing:.02em;
+  padding:5px 11px; border-radius:99px; border:1px solid var(--border); background:var(--surface);
+  cursor:pointer; color:var(--text-muted); user-select:none; transition:all .15s ease;
+}
+.chip:hover{border-color:var(--accent);}
+.chip.active{background:var(--text); color:var(--bg); border-color:var(--text);}
+.chip .n{opacity:.65; margin-left:5px;}
+.chip.view-toggle.active{background:var(--accent); border-color:var(--accent); color:#fff;}
+
+/* ---------- sections ---------- */
+section{margin-top:40px;}
+.sec-head{display:flex; align-items:baseline; gap:10px; margin-bottom:14px;}
+.sec-head h2{
+  font-family:"IBM Plex Sans Condensed"; font-weight:700; font-size:20px; margin:0;
+  letter-spacing:-.005em;
+}
+.sec-count{font-family:"IBM Plex Mono"; font-size:12.5px; color:var(--text-muted);}
+.sec-desc{color:var(--text-muted); font-size:13.5px; margin:-6px 0 16px; max-width:64ch;}
+
+/* decisions */
+.decision{
+  background:var(--surface); border:1px solid var(--border); border-left:4px solid var(--deferred);
+  border-radius:10px; padding:16px 18px; margin-bottom:12px; box-shadow:var(--shadow);
+}
+.decision h3{font-family:"IBM Plex Sans Condensed"; font-size:16px; margin:0 0 6px; font-weight:600;}
+.decision p{margin:0; font-size:13.5px; color:var(--text-muted);}
+.decision p + p{margin-top:8px;}
+.decision .tag{
+  display:inline-block; font-family:"IBM Plex Mono"; font-size:10.5px; letter-spacing:.06em;
+  text-transform:uppercase; color:var(--deferred); background:var(--deferred-soft);
+  padding:2px 8px; border-radius:5px; margin-bottom:8px;
+}
+
+/* finding cards */
+.card{
+  background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  padding:14px 16px 15px; margin-bottom:10px; box-shadow:var(--shadow);
+  border-left-width:4px; border-left-style:solid;
+  transition:opacity .2s ease;
+}
+.card[data-sev="critical"]{border-left-color:var(--critical);}
+.card[data-sev="high"]{border-left-color:var(--high);}
+.card[data-sev="medium"]{border-left-color:var(--medium);}
+.card[data-sev="low"]{border-left-color:var(--low);}
+.card[data-sev="deferred"]{border-left-color:var(--deferred);}
+
+.card-top{display:flex; align-items:flex-start; gap:10px;}
+.cb{
+  appearance:none; -webkit-appearance:none; width:19px; height:19px; min-width:19px; margin-top:2px;
+  border:1.5px solid var(--border); border-radius:5px; background:var(--surface); cursor:pointer;
+  position:relative; transition:all .15s ease;
+}
+.cb:checked{background:var(--accent); border-color:var(--accent);}
+.cb:checked::after{
+  content:""; position:absolute; left:5px; top:1px; width:5px; height:9px;
+  border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg);
+}
+.card-body{flex:1; min-width:0;}
+.card-title-row{display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:3px;}
+.card-title{font-family:"IBM Plex Sans Condensed"; font-weight:600; font-size:15.5px;}
+.id{font-family:"IBM Plex Mono"; font-size:11px; color:var(--text-muted);}
+.sevpill{
+  font-family:"IBM Plex Mono"; font-size:10px; letter-spacing:.06em; text-transform:uppercase;
+  padding:2px 7px; border-radius:5px; font-weight:600;
+}
+.sevpill.critical{background:var(--critical-soft); color:var(--critical);}
+.sevpill.high{background:var(--high-soft); color:var(--high);}
+.sevpill.medium{background:var(--medium-soft); color:var(--medium);}
+.sevpill.low{background:var(--low-soft); color:var(--low);}
+.sevpill.deferred{background:var(--deferred-soft); color:var(--deferred);}
+.src{font-family:"IBM Plex Mono"; font-size:10px; color:var(--text-muted); border:1px solid var(--border); padding:1.5px 6px; border-radius:5px;}
+
+.filepath{font-family:"IBM Plex Mono"; font-size:12px; color:var(--accent); margin:4px 0 6px; word-break:break-all;}
+.scenario{font-size:13.5px; color:var(--text); margin:0 0 2px;}
+.scenario b{font-weight:600;}
+
+details{margin-top:7px;}
+summary{
+  font-family:"IBM Plex Mono"; font-size:11.5px; color:var(--text-muted); cursor:pointer;
+  list-style:none; display:inline-flex; align-items:center; gap:4px;
+}
+summary::-webkit-details-marker{display:none;}
+summary::before{content:"▸"; font-size:10px; transition:transform .15s ease;}
+details[open] summary::before{transform:rotate(90deg);}
+.fix{
+  margin-top:6px; padding:9px 11px; background:var(--surface-2); border-radius:7px;
+  font-size:13px; color:var(--text-muted); border:1px solid var(--border);
+}
+.fix code{background:var(--bg); padding:1px 5px; border-radius:4px; font-size:12px; color:var(--text);}
+
+.card.done{opacity:.45;}
+.card.done .card-title{text-decoration:line-through;}
+.card.hidden{display:none;}
+
+/* clean list */
+.clean-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px 20px;}
+@media (max-width:640px){.clean-grid{grid-template-columns:1fr;}}
+.clean-item{display:flex; gap:8px; font-size:13.5px; padding:6px 0; border-bottom:1px solid var(--border);}
+.clean-item .check{color:var(--good); font-weight:700; flex-shrink:0;}
+
+/* order of work */
+ol.order{padding-left:0; list-style:none; counter-reset:step; margin:0;}
+ol.order li{
+  counter-increment:step; position:relative; padding:10px 0 10px 40px; font-size:13.5px;
+  border-bottom:1px solid var(--border);
+}
+ol.order li::before{
+  content:counter(step); position:absolute; left:0; top:9px; width:24px; height:24px;
+  border-radius:99px; background:var(--surface-2); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center;
+  font-family:"IBM Plex Mono"; font-size:11.5px; color:var(--text-muted);
+}
+ol.order li b{font-weight:600;}
+
+.pending-note{
+  background:var(--surface-2); border:1px dashed var(--border); border-radius:10px;
+  padding:14px 16px; font-size:13.5px; color:var(--text-muted); display:flex; gap:10px; align-items:flex-start;
+}
+.pending-note .dot{width:8px; height:8px; border-radius:99px; background:var(--medium); margin-top:5px; flex-shrink:0; animation:pulse 1.6s ease-in-out infinite;}
+@keyframes pulse{0%,100%{opacity:1;} 50%{opacity:.35;}}
+
+footer{margin-top:56px; padding-top:18px; border-top:1px solid var(--border); font-size:12px; color:var(--text-muted); font-family:"IBM Plex Mono";}
+
+@media (prefers-reduced-motion: reduce){ *{transition:none !important; animation:none !important;} }
+</style>
+
+<header class="top">
+  <div class="top-inner">
+    <p class="eyebrow">Dragon · pre-launch audit</p>
+    <h1>The punch list before anyone else signs up</h1>
+    <p class="subtitle">Live DB verification + 3 codebase audits (backend/architecture, mobile, web), <b>21 Aug 2026</b>. Every finding tagged "live-confirmed" was checked directly against the running database, not just read from source. Premium/subscription gating is <b>deferred to v2</b> — those items are marked but not blocking.</p>
+    <div class="progress-row">
+      <div class="progress-track"><div class="progress-fill" id="pfill"></div></div>
+      <span class="progress-label" id="plabel">0 / 0 closed</span>
+    </div>
+    <div class="chipbar" id="chipbar">
+      <span class="chip view-toggle active" data-view="all">All</span>
+      <span class="chip view-toggle" data-view="open">Open only</span>
+      <span class="chip view-toggle" data-view="done">Done</span>
+      <span class="chip" data-sev="critical">Critical<span class="n" id="cnt-critical"></span></span>
+      <span class="chip" data-sev="high">High<span class="n" id="cnt-high"></span></span>
+      <span class="chip" data-sev="medium">Medium<span class="n" id="cnt-medium"></span></span>
+      <span class="chip" data-sev="low">Low<span class="n" id="cnt-low"></span></span>
+      <span class="chip" data-sev="deferred">Deferred<span class="n" id="cnt-deferred"></span></span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <section>
+    <div class="sec-head"><h2>Decisions that need your call</h2></div>
+    <p class="sec-desc">Everything below is a fix I can make unilaterally. These two aren't — they change how the product works, so they're not on the checklist.</p>
+
+    <div class="decision">
+      <span class="tag">blocks H1</span>
+      <h3>Is Dragon single-coach for the foreseeable future?</h3>
+      <p>A live query found a <code>coach2</code> account (<code>micevskifilip08@gmail.com</code>, created 2026-08-03) alongside the original coach — so this isn't purely hypothetical. If that's genuinely a second coach: <b>every</b> "any trainer, any row" policy in the schema means coach #2 can already see and edit coach #1's clients' full PII, health data, and chats, and vice versa.</p>
+      <p><b>If Dragon should stay single-coach:</b> I'll lock trainer-account creation to a manual/service-role-only step so a second coach can never appear by accident, and treat H1 as an accepted, documented limitation instead of a build item.</p>
+      <p><b>If you do want multiple coaches:</b> this needs a real migration (a <code>coach_clients</code> relationship table, backfilled, with every <code>trainers_*</code> policy rewritten from "any trainer, any row" to "this trainer's clients only"). It's genuine work, not a quick patch — but given coach2 already exists, it's the more urgent of the two answers.</p>
+    </div>
+
+    <div class="decision">
+      <span class="tag">premium deferred to v2</span>
+      <h3>Fix the two subscription-tier bugs now, or truly leave them for v2?</h3>
+      <p>Since premium/free isn't gating anything yet, neither bug does damage today. But the RevenueCat webhook fix and the profile self-write fix are both near-zero marginal cost <i>while I'm already touching those exact files for the Critical fix above</i> — closing them now is basically free. Leaving them means re-opening this later when you actually flip subscriptions on.</p>
+    </div>
+  </section>
+
+  <section id="sec-critical">
+    <div class="sec-head"><h2>🔴 Critical — closes before anyone else can sign up</h2><span class="sec-count" id="head-critical"></span></div>
+    <p class="sec-desc">One root cause. Confirmed live against the production database, not just read from source.</p>
+    <div class="cards" data-sev-group="critical"></div>
+  </section>
+
+  <section id="sec-high">
+    <div class="sec-head"><h2>🟠 High</h2><span class="sec-count" id="head-high"></span></div>
+    <div class="cards" data-sev-group="high"></div>
+  </section>
+
+  <section id="sec-medium">
+    <div class="sec-head"><h2>🟡 Medium</h2><span class="sec-count" id="head-medium"></span></div>
+    <div class="cards" data-sev-group="medium"></div>
+  </section>
+
+  <section id="sec-low">
+    <div class="sec-head"><h2>🟢 Low / cleanup</h2><span class="sec-count" id="head-low"></span></div>
+    <div class="cards" data-sev-group="low"></div>
+  </section>
+
+  <section id="sec-deferred">
+    <div class="sec-head"><h2>⏸ Deferred to v2</h2><span class="sec-count" id="head-deferred"></span></div>
+    <p class="sec-desc">Only relevant once premium/free gating actually goes live.</p>
+    <div class="cards" data-sev-group="deferred"></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>Verified clean</h2></div>
+    <p class="sec-desc">Checked and confirmed correct — recorded so this doesn't get re-audited later.</p>
+    <div class="clean-grid" id="clean-grid"></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>Still coming in</h2></div>
+    <div class="pending-note"><span class="dot"></span><span>A third audit pass — migration history, indexes, constraints, cascade behavior, storage bucket policies across <code class="mono">supabase/migrations/</code> and the loose <code class="mono">phase2*.sql</code> files — is still running in the background. Its findings will fold into this list under the right severity when it lands, no need to ask again.</span></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>Suggested order of work</h2></div>
+    <ol class="order" id="order-list"></ol>
+  </section>
+
+  <footer>Sources: live <code class="mono">pg_policies</code>/<code class="mono">pg_proc</code>/<code class="mono">storage.buckets</code> queries + direct read of all 6 <code class="mono">supabase/functions/</code> edge functions (this session) · mobile audit agent (13 findings) · web audit agent (10 findings) · backend/architecture audit agent (24 findings, all 33 SQL files). Findings surfaced by more than one pass are merged, not double-counted. Checkbox state saves to this browser only.</footer>
+</div>
+
+<script>
+const FINDINGS = [
+  // ---- CRITICAL ----
+  {id:"C1", sev:"critical", src:"live+2 agents", title:"Any account can self-promote to trainer — full platform takeover",
+   file:"supabase/new_project_setup.sql:477-479 (live-confirmed) · migrations/001_initial_schema.sql:538-540",
+   scenario:"<b>Confirmed live</b> against pg_policies: <code>users_update_own_profile</code> has <code>USING (auth.uid()=id)</code> and no <code>WITH CHECK</code>, so Postgres reuses USING as the check — meaning any column, including <code>is_trainer</code>, is writable by the row owner. One PATCH request (<code>{\"is_trainer\": true}</code>) with a normal user's own JWT turns them into a trainer. From there ~20 policies open up: every user's PII, chats, progress photos, and the coach web panel (gated only by the same flag). Also confirmed live: exactly 2 accounts currently have <code>is_trainer=true</code> — the original coach and a <code>coach2</code> account (<code>micevskifilip08@gmail.com</code>, created 2026-08-03). Worth a quick sanity check that's one you made intentionally — it also means H1 below isn't a hypothetical future problem.",
+   fix:"Add a <code>BEFORE UPDATE</code> trigger on <code>profiles</code> that rejects any change to <code>is_trainer</code>/<code>subscription_tier</code>/<code>subscription_status</code> unless <code>auth.role() = 'service_role'</code>, plus a belt-and-braces <code>REVOKE UPDATE (is_trainer, subscription_tier, subscription_status, subscription_expires_at, revenuecat_customer_id) ON profiles FROM authenticated, anon;</code>. Promote trainers only via a SECURITY DEFINER function or the dashboard. Before deploying, audit prior exploitation: the 2 trainer rows above are the full list as of this audit — re-run <code>SELECT id,email,is_trainer FROM profiles WHERE is_trainer</code> right before shipping the fix to make sure nothing new appeared."},
+
+  // ---- HIGH ----
+  {id:"H1", sev:"high", src:"web+backend agents, live", title:"No trainer↔client ownership model exists at all — and a second coach account already exists",
+   file:"profiles has no trainer_id column · web/src/lib/clients.ts:287,574 · programs.ts:91 · ~17 policy sites in new_project_setup.sql",
+   scenario:"Every <code>trainers_*</code> RLS policy across the whole schema (weekly_plans, workouts, conversations, messages, progress_entries, body_measurements, push_tokens, meal_plans...) is just <code>USING (is_trainer())</code> — any trainer, any row, no scoping, confirmed by grepping all 17 occurrences. This isn't latent: a live query found a <code>coach2</code> account (<code>micevskifilip08@gmail.com</code>) already created alongside the original coach. If that's a real second coach, they can already open any other coach's client by URL and see everything — full PII, health data, photos — and delete their programs.",
+   fix:"See the decision above. If multi-coach: add a <code>coach_clients(coach_id, client_id, active)</code> table, backfill, rewrite every <code>trainers_*</code> policy to join through it via a SECURITY DEFINER helper, add matching client-side <code>.eq('trainer_id', coachId)</code> filters as defense-in-depth. If single-coach is the real intent, lock trainer-account creation to a manual/service-role-only step and write the limitation down."},
+  {id:"H2", sev:"high", src:"web agent", title:"Coach web chat reads/writes any conversation by ID, no ownership check",
+   file:"web/src/lib/chat.ts:183-195 (thread load), :287-293 (markRead)",
+   scenario:"<code>useThread</code> fetches <code>conv.trainer_id</code> but never compares it to the logged-in coach. RLS doesn't save it either — <code>trainers_manage_messages</code> is just <code>USING(is_trainer())</code>. Any trainer with any conversation UUID can read another coach's private client correspondence, including year-long-lived signed media URLs.",
+   fix:"Compare <code>conv.trainer_id</code> to the logged-in coachId in <code>useThread</code> and bail to an empty state on mismatch. Tighten the DB policy to an EXISTS join against <code>conversations.trainer_id = auth.uid()</code>. Consider shortening the 1-year signed-URL TTL on chat media."},
+  {id:"H3", sev:"high", src:"mobile agent", title:"Trainer-only screens ship in the shared stack for every user — one real data leak",
+   file:"mobile/src/navigation/AppNavigator.tsx:82-128",
+   scenario:"Every trainer screen is registered for any authenticated user; <code>isTrainer</code> only picks which tab bar mounts, nothing gates the stack itself, and zero screens do their own role check. Writes are RLS-blocked (mostly UX-only), <b>except</b> <code>TrainerClientDetailScreen</code>'s program fetch, which passes <code>premium_users_read_all_programs</code> for any client — the full program catalog is genuinely readable from a screen a client was never meant to open.",
+   fix:"Move trainer screens inside the isTrainer branch of the navigator, and add a defensive <code>if (!profile?.is_trainer) return &lt;NotAuthorized/&gt;</code> at the top of each one so a future navigation change can't silently re-expose them."},
+  {id:"H4", sev:"high", src:"mobile agent", title:"Zero crash or error monitoring — failures are invisible",
+   file:"mobile/src/components/ErrorBoundary.tsx:91 · App.tsx:34",
+   scenario:"componentDidCatch only console.errors, and the unhandled-rejection handler routes every failed async operation to console.warn. A crash loop, a broken query after a schema change, or a bad OTA push would be completely invisible to you in production — your only signal would be store reviews.",
+   fix:"Add @sentry/react-native (first-class Expo/EAS support, can attribute a crash to a specific OTA bundle). Report from componentDidCatch and the rejection handler. Do this after finding M2/M3 below (strip console + move tokens to SecureStore) so you're not shipping PII to a third party."},
+  {id:"H5", sev:"high", src:"web agent", title:"No security headers on the coach panel — no CSP, no clickjacking protection",
+   file:"web/vercel.json (no headers block at all)",
+   scenario:"Zero hits repo-wide for CSP/X-Frame-Options/Referrer-Policy/HSTS. An attacker can frame the coach panel invisibly and bait clicks onto delete/remove actions. No CSP also means no second line of defense if any future dependency gets compromised.",
+   fix:"Add a headers block to vercel.json: X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy strict-origin-when-cross-origin, HSTS, and a CSP scoped to your Supabase + R2 hosts. Ship CSP as Report-Only first for a day."},
+  {id:"H6", sev:"high", src:"live read", title:"link-preview SSRF: bracketed IPv6 literals bypass the private-IP filter",
+   file:"supabase/functions/link-preview/index.ts:78",
+   scenario:"resolveSafeIp checks things like <code>hostname.startsWith('fe80:')</code>, but the URL parser hands it the hostname WITH brackets (<code>[::1]</code>, <code>[fc00::1]</code>) — so every range check silently fails to match and the address is waved through as \"safe.\" The HTTPS path (httpsFetch, uses the real fetch() on the original URL) is exploitable: a chat link to <code>https://[::1]/...</code> gets genuinely fetched server-side. The plain-HTTP path happens to be saved because Deno.connect rejects bracketed hosts.",
+   fix:"Strip brackets before classification (or better: parse with a real IPv6 library and compare canonical expanded forms). Explicitly reject <code>[::1]</code>, <code>[::]</code>, <code>[::ffff:*]</code>, and anything in fc00::/7, fe80::/10, ff00::/8 — bracketed or not."},
+  {id:"H7", sev:"high", src:"live read", title:"send-notification: zero auth — anyone can push arbitrary notifications to any user",
+   file:"supabase/functions/send-notification/index.ts",
+   scenario:"No shared-secret header, no JWT check, nothing. POST {userId, title, body, data} to the public function URL and it blasts that exact push through Expo to the target user — arbitrary title/body, including a phishing deep link, appearing to come from the real app. push-dispatch/index.ts does the identical job correctly, gated behind an x-push-secret header — this looks like an older function that was never locked down or removed.",
+   fix:"Add the same shared-secret gate push-dispatch uses, or delete this function entirely if push-dispatch has fully replaced it."},
+
+  // ---- MEDIUM ----
+  {id:"M1", sev:"medium", src:"mobile agent", title:"219 console statements ship to production, including push tokens and route params",
+   file:"App.tsx:88 · services/notifications.ts:58,120,133 · services/auth.ts:84",
+   scenario:"No transform-remove-console in babel config, so all 219 calls execute in release builds. App.tsx:88 dumps route params (conversationId, clientId, userId) on every navigation; notifications.ts:58 logs the raw Expo push token; auth.ts:84 logs the user's email on every OTP send. Anyone with device log access (USB debug, MDM) can reconstruct activity.",
+   fix:"Add babel-plugin transform-remove-console for production (exclude error/warn), and delete the worst two call sites outright rather than relying on stripping."},
+  {id:"M2", sev:"medium", src:"mobile agent", title:"Session token and cached health/chat data sit unencrypted on device",
+   file:"services/supabase.ts:49-51 · services/offline.ts:13-18 · app.json (no allowBackup:false)",
+   scenario:"persistSession + AsyncStorage is the standard RN pattern, but AsyncStorage is plaintext (unencrypted SQLite/file). The refresh token, plus offline-cached messages/progress/weekly-plan data, sit at rest unencrypted. Android's allowBackup defaults to true, so this is also eligible for ADB/cloud backup extraction.",
+   fix:"Move Supabase auth storage to an expo-secure-store-backed adapter (Keychain/Keystore). Set \"allowBackup\": false under android in app.json. Clear offline caches on sign-out."},
+  {id:"M3", sev:"medium", src:"mobile agent", title:"No throttle on OTP send/verify, plus account enumeration",
+   file:"screens/auth/OTPScreen.tsx:92-144 · services/auth.ts:76-79",
+   scenario:"Resend has no cooldown or attempt counter — can be tapped continuously, risking your Resend sending quota getting throttled (a denial of login for real users). Separately, auth.ts returns a distinct \"no account with this email\" message vs the generic error — a clean enumeration oracle for testing which addresses have accounts.",
+   fix:"Add a 60s resend cooldown and a client-side verify-attempt cap. Return one neutral message regardless of whether the address exists. Confirm Supabase Auth's own server-side rate limits are configured."},
+  {id:"M4", sev:"medium", src:"mobile agent", title:"Raw Postgres/PostgREST errors shown to end users in ~40 places",
+   file:"OTPScreen.tsx, PersonalDataScreen.tsx, ProgramDetailScreen.tsx, TrainerClientDetailScreen.tsx, and 8+ hooks",
+   scenario:"err.message from supabase-js is the raw PostgREST payload — users see strings like <code>new row violates row-level security policy for table \"workout_exercises\"</code>. That's a free schema map handed to anyone probing the app, and it's the reconnaissance step that precedes exploiting C1/H3.",
+   fix:"Add a toUserMessage(error) helper mapping known Postgres codes to friendly Macedonian copy, generic fallback for the rest. Log the raw error to the crash reporter (H4), never to the UI."},
+  {id:"M5", sev:"medium", src:"mobile agent", title:"OTA updates (expo-updates) have no code signing",
+   file:"app.json:57-62 · eas.json:16-19",
+   scenario:"Updates are accepted on EAS account access alone — no codeSigningCertificate. A compromised or shared Expo credential lets someone push arbitrary JS to every installed device instantly, bypassing App/Play Store review, on an app holding sessions with access to health data.",
+   fix:"Configure expo-updates code signing and enforce 2FA on the EAS account. Consider an explicit Updates.checkForUpdateAsync() flow instead of silent-apply-on-launch."},
+  {id:"M6", sev:"medium", src:"web agent", title:"Account enumeration on the public coach login",
+   file:"web/src/pages/LoginPage.tsx:40,53 · AuthContext.tsx:121-128",
+   scenario:"shouldCreateUser:false is correct, but the raw Supabase error is rendered verbatim — an address with no account gets a distinguishable error vs. a real address advancing to the code step. Unauthenticated, scriptable, reveals the client roster.",
+   fix:"Collapse both outcomes to one neutral message and always advance to the code step. Log the real reason to console only."},
+  {id:"M7", sev:"medium", src:"web agent", title:"R2 upload has no content-type or size validation",
+   file:"supabase/functions/r2-sign-upload/index.ts:71-74 · web/src/lib/r2Upload.ts:26-36",
+   scenario:"The presigned PUT doesn't pin Content-Type in the signature, so the browser sets it freely, and there's no size cap. Anyone who passes the trainer check (currently anyone, per C1) can upload arbitrary bytes as text/html to the public R2 bucket — a stored phishing page on your own domain, plus uncapped storage/egress cost.",
+   fix:"Include Content-Type in the signed headers, allowlist video/* + image/*, add a content-length-range condition. Validate file.size/type client-side before calling uploadToR2 too."},
+  {id:"M8", sev:"medium", src:"live read + backend agent", title:"decrement_unread_count has no participant check — and is dead code",
+   file:"DB function decrement_unread_count(conversation_id, is_trainer_param)",
+   scenario:"SECURITY DEFINER, no check the caller is actually in that conversation, and trusts a caller-supplied is_trainer_param blindly. Any authenticated (or anon — never revoked) user can zero out unread badge counts on any conversation. The backend audit confirmed it's called from nowhere in mobile/src or web/src — this is unused dead code that's still a live unauthenticated write primitive.",
+   fix:"Confirmed unused by both clients — simplest fix is to drop it outright: <code>DROP FUNCTION IF EXISTS public.decrement_unread_count(uuid, boolean);</code>"},
+  {id:"M9", sev:"medium", src:"live read + backend agent", title:"get_user_subscription_status leaks any user's billing status — and is dead code",
+   file:"DB function get_user_subscription_status(user_id_param)",
+   scenario:"SECURITY DEFINER, zero ownership check — any caller can pass any other user's UUID and read their subscription tier/status/expiry. get_gamification() in the same file has the correct can_view pattern; this one is missing it. Also confirmed unused by either client. Kept as Medium rather than Deferred since \"who's paying and when they expire\" is sensitive regardless of whether tiers currently gate anything.",
+   fix:"Also confirmed unused — drop it: <code>DROP FUNCTION IF EXISTS public.get_user_subscription_status(uuid);</code>"},
+
+  // ---- LOW ----
+  {id:"L1", sev:"low", src:"mobile agent", title:"Guest mode heartbeat pings a nonexistent UUID every 90s",
+   file:"contexts/AuthContext.tsx:150-164",
+   scenario:"No data exposure (RLS rejects the write), just pointless traffic and a slightly wrong mental model for the guest path.",
+   fix:"Guard the heartbeat with if (isGuest) return."},
+  {id:"L2", sev:"low", src:"mobile agent", title:"google-services.json is untracked but not gitignored",
+   file:"mobile/google-services.json · mobile/.gitignore",
+   scenario:"Not currently committed, but a routine git add . would sweep it in. Impact is low (Firebase Android keys are restricted by package name + signing cert, not secret) but it shouldn't be one habit away from landing in git history.",
+   fix:"Add it to .gitignore, supply via eas secret:create --type file instead."},
+  {id:"L3", sev:"low", src:"mobile agent", title:"mobile/.env is dead — config is hardcoded, no dev/staging separation exists",
+   file:"services/supabase.ts:12-14 · mobile/.env",
+   scenario:"No dotenv wiring reads .env at all — dev and production builds both point at the same live Supabase project. Every test run and every past direct-SQL patch this session ran against real user data, because there's nowhere else to run it against.",
+   fix:"Either delete the misleading .env or wire up app.config.ts + per-profile env blocks in eas.json. Stand up a separate Supabase project for development."},
+  {id:"L4", sev:"low", src:"mobile+live", title:"review-login's global rate limit can be used to lock out App Store review",
+   file:"supabase/functions/review-login/index.ts:38-64",
+   scenario:"Good design overall (secret never ships, correct rightmost-x-forwarded-for IP), but globalCount increments on every request including successes and caps at 30/10min across all IPs — and the reviewer email is visible in the shipped bundle. Anyone can burn the shared budget and lock out App Store review at will. Counters also reset on cold start.",
+   fix:"Only count failed attempts toward the global cap; back the counter with a table instead of instance memory."},
+  {id:"L5", sev:"low", src:"web agent", title:"console.* calls ship to the web build (checked: no PII, just error strings)",
+   file:"20 call sites across web/src",
+   scenario:"Checked each one specifically for the PII concern — none log client rows, only raw Postgres error text (same underlying issue as M4/L1-web). Genuinely low priority.",
+   fix:"Optional: esbuild drop:['console'] in vite.config.ts, or a logger that no-ops outside dev."},
+  {id:"L6", sev:"low", src:"web agent", title:"Client-controlled avatar/image URLs render as tracking pixels",
+   file:"InboxPage.tsx, FeedPage.tsx, ClientDetailPage.tsx and 4 more",
+   scenario:"avatar_url is client-writable and rendered unvalidated as an &lt;img&gt; src. A client can set it to an attacker-controlled tracking-pixel URL that fires every time the coach opens their profile — revealing the coach's IP, timing, and (with no Referrer-Policy) the referring /clients/&lt;uuid&gt; page.",
+   fix:"Closed automatically by the img-src/media-src allowlist in the H5 CSP fix. Optionally validate the host at render time too."},
+  {id:"L7", sev:"low", src:"web agent", title:"select('*') over-fetch pattern across ~10 files",
+   file:"AuthContext.tsx:57 · clients.ts:608 · chat.ts:192 · programs.ts and others",
+   scenario:"Defense-in-depth observation, not a standalone bug — RLS is the real boundary. But AuthContext.tsx:57 pulls billing identifiers (revenuecat_customer_id, subscription_expires_at) into React state that the UI never displays, and any future column added to these tables ships to the browser automatically with no review.",
+   fix:"Replace with explicit column lists, starting with AuthContext.tsx:57 and chat.ts:192 — the pattern already exists correctly in clients.ts:289."},
+  {id:"L8", sev:"low", src:"live read", title:"are_friends() leaks pairwise friendship status with no auth requirement",
+   file:"DB function are_friends(a, b)",
+   scenario:"Doesn't reference auth.uid() at all — anyone can check whether any two arbitrary user IDs are friends. Minor social-graph leak.",
+   fix:"Require the caller to be one of the two parties, or at minimum revoke from anon."},
+  {id:"L9", sev:"low", src:"live read", title:"reassign_push_token has no prior-owner check",
+   file:"DB function reassign_push_token(p_token, p_device_type)",
+   scenario:"Correctly assigns to the caller's own auth.uid() (the 010/011 IDOR fix holds), but doesn't check whether the token string being claimed already belongs to someone else. Narrow — requires already knowing another user's exact Expo push token string.",
+   fix:"On conflict, only allow reassignment if the existing row's user_id is NULL or already matches the caller."},
+  {id:"L10", sev:"low", src:"live read", title:"CORS wildcard (*) on all 5 public edge functions",
+   file:"link-preview, r2-sign-upload, review-login, send-notification, revenuecat-webhook",
+   scenario:"Auth here is bearer-token, not cookie-based, so this isn't a classic CSRF vector — but it does mean any website could invoke these functions using a bearer token obtained through some other compromise (e.g. XSS elsewhere). Defense-in-depth, not urgent.",
+   fix:"Restrict Access-Control-Allow-Origin to the known app/web origins where practical."},
+
+  // ---- DEFERRED ----
+  {id:"D1", sev:"deferred", src:"mobile agent", title:"Client can set its own subscription_tier to 'premium' at signup",
+   file:"services/auth.ts:279-287 (line 283)",
+   scenario:"Same root cause as C1 — the INSERT policy only constrains id and is_trainer, not subscription_tier. Currently harmless: phase2n_launch_prep.sql already made every account premium for launch, and RevenueCat isn't actually wired up (keys are placeholders, react-native-purchases isn't installed). Becomes a free paywall bypass the moment v2 turns tiers back on.",
+   fix:"Covered by the same REVOKE + trigger as C1 — do it now while touching this file, it's nearly free."},
+  {id:"D2", sev:"deferred", src:"live read", title:"RevenueCat webhook has no signature verification",
+   file:"supabase/functions/revenuecat-webhook/index.ts",
+   scenario:"No check that a request actually came from RevenueCat. Once tiers matter again, anyone could POST a fake INITIAL_PURCHASE event and grant any account free premium. Zero effect today since nothing reads subscription_tier as a gate yet.",
+   fix:"Verify RevenueCat's Authorization header shared-secret before trusting any event. Cheap to do whenever you're back in this file for v2."},
+
+  // ---- BACKEND/ARCHITECTURE AGENT — additional findings ----
+  {id:"C2", sev:"critical", src:"backend agent, live-confirmed", title:"4 of 5 storage buckets are public with zero-auth read access — chat photos, health data, everyone's user IDs",
+   file:"chat-media, feed-images, meal-images, avatars buckets — live-queried, public:true on all 4",
+   scenario:"<b>Confirmed live</b> — only progress-photos is private; chat-media, feed-images, meal-images, and avatars are all public buckets with a SELECT policy that has no TO clause, meaning it applies to the anon role. Anyone holding the app's public anon key (extractable from any copy of the app) can call the storage list endpoint, enumerate every object path — which is the user's UUID as the folder name — and download it directly via the public object URL, no auth, no expiry. That's every chat photo/video, every feed image (including ones from 'private' groups, since the DB-level privacy check never reaches the image itself), and a full roster of every user ID on the platform, which then feeds M-mini-profile-leak below.",
+   fix:"Set chat-media back to public:false with a participant-scoped read policy (recipient or sender, checked via the messages/dm_messages table). Add `TO authenticated` to feed-images and meal-images at minimum so anon can't list them. Route group-post images to a private, membership-scoped bucket. Add file_size_limit and allowed_mime_types to every bucket — currently unset on all of them."},
+  {id:"H8", sev:"high", src:"backend agent, live-confirmed", title:"Any signed-up user can DM any other user and trigger an impersonating push notification",
+   file:"conversations & messages policies — new_project_setup.sql:624-643, confirmed with_check:null live",
+   scenario:"<b>Confirmed live</b> — premium_users_manage_conversations and premium_users_manage_messages are FOR ALL with USING only, no WITH CHECK. trainer_id on a new conversation is never validated as an actual trainer, and recipient_id on a message is never validated against conversation membership. A user can create a conversation naming any victim, rename their own profile to something like 'Dragon Поддршка' (same missing-check bug as C1), then insert a message — which fires a real OS push notification titled with the attacker's chosen name and the first 120 characters of their message. Since phase2n made everyone premium, the tier check that gates this passes for everyone right now. The same gap lets a recipient silently rewrite what the sender actually said, with no trace (edited_at isn't enforced).",
+   fix:"Replace both FOR-ALL policies with separate SELECT/INSERT/UPDATE/DELETE policies: INSERT must check trainer_id genuinely has is_trainer=true and recipient_id matches the conversation's other party; UPDATE must restrict non-senders to only touching read_at (needs a narrow SECURITY DEFINER RPC or a BEFORE UPDATE trigger, since WITH CHECK alone can't express column-level restriction)."},
+  {id:"H9", sev:"high", src:"backend agent", title:"Account deletion is structurally broken — an App Store submission blocker",
+   file:"messages.sender_id/recipient_id, weekly_plans.assigned_by and others — NOT NULL REFERENCES with no ON DELETE",
+   scenario:"profiles.id cascades from auth.users, but that cascade is then blocked by messages.sender_id/recipient_id and weekly_plans.assigned_by, which are NO ACTION. Any user who has ever sent or received one chat message cannot be deleted — the API returns a foreign-key violation — and there is no deletion RPC anywhere in the codebase to work around it. Apple's App Store Guideline 5.1.1(v) requires in-app account deletion for any app with account creation; this is a real rejection reason, not a nice-to-have. Separately, exercises/programs/workouts.created_by cascade-delete from the single coach account, so deleting or recreating that profile would destroy the entire content library.",
+   fix:"Change messages/weekly_plans/meal_plan_assignments' owner FKs to ON DELETE SET NULL (drop NOT NULL) so history survives with an anonymised author. Change exercises/programs/workouts.created_by to ON DELETE SET NULL too — catalog content must outlive any one account. Add a delete_own_account() SECURITY DEFINER RPC that scrubs storage + rows in dependency order, wired to a real UI button."},
+  {id:"H10", sev:"high", src:"backend agent", title:"No unified migration history — can't know what's actually live",
+   file:"16 numbered migrations + 15 loose phase2*.sql files + a third full schema file (new_project_setup.sql), all disagreeing",
+   scenario:"migrations/001 and new_project_setup.sql define different, sometimes contradictory policies for the same tables — 001's trainer policy is even self-referentially recursive (would error with 42P17) so it almost certainly isn't what's live. migrations/006 makes chat-media public while phase2g_chat_media.sql makes it private — confirmed live: 006 won. There's no supabase/config.toml, so the CLI's migration tooling was never wired up; several phase2*.sql changes are recorded as applied only in a code comment. This is why C2/H8 required a live query to settle instead of reading the source — the repo genuinely cannot answer 'what's in production' on its own.",
+   fix:"Baseline reality: `supabase db dump --linked` becomes the new source of truth. Archive new_project_setup.sql + migrations/001-016 + every phase2*.sql into supabase/archive/ with a note that they're historical. Every future change goes through `supabase migration new` → review → `supabase db push`, no more SQL-editor pastes."},
+  {id:"M10", sev:"medium", src:"backend agent, live-confirmed", title:"get_mini_profile / get_gamification leak named health data to anyone, no account required",
+   file:"DB functions get_mini_profile(uuid), get_gamification(uuid)",
+   scenario:"Both SECURITY DEFINER, never revoked from anon. get_mini_profile does zero caller check before returning username/full_name/avatar and, if share_progress is true, workouts_count and weight_delta_kg. get_gamification's can_view check includes `OR share_progress`, and share_progress defaults to true — so nearly every account qualifies. Combined with C2 (buckets leaking user UUIDs to anon), an outsider can enumerate real names paired with their weight change and workout stats, no login at all.",
+   fix:"Revoke EXECUTE from anon on both (and search_profiles, which is only accidentally safe against anon today), grant to authenticated only, and add an explicit auth.uid() IS NULL guard as defense-in-depth. Reconsider share_progress defaulting to true — that's opting users in without asking."},
+  {id:"M11", sev:"medium", src:"backend agent", title:"DM conversations can be silently repointed at a non-friend — leaks the whole thread history",
+   file:"dm_conversations_update_participant policy — confirmed with_check:null live",
+   scenario:"UPDATE policy has no WITH CHECK, and the are_friends() gate that protects INSERT is never re-applied on UPDATE. A user with an existing DM thread can PATCH it to swap the other party for anyone — that victim's client then loads the entire prior conversation as their own thread, and gets a real push notification, without the two ever being friends. Fully routes around the friend-request gate.",
+   fix:"Add WITH CHECK (auth.uid() IN (user_one,user_two) AND are_friends(user_one,user_two)), or simpler: revoke UPDATE on user_one/user_two entirely — the app only ever updates last_message_at and muted_by on this table."},
+  {id:"M12", sev:"medium", src:"backend agent, live-confirmed", title:"DM messages can be tampered with by the recipient; friendships can be forged",
+   file:"dm_messages_update_participant, friendships_update_addressee — both confirmed with_check:null live",
+   scenario:"dm_messages: the UPDATE policy exists so a recipient can stamp read_at, but with no WITH CHECK it grants UPDATE on every column — a recipient can silently rewrite what the sender actually said. friendships: WITH CHECK degrades to just addressee_id=auth.uid(), leaving requester_id and status writable — given any inbound pending request (trivial to induce), the addressee can PATCH it to name a completely different victim as the requester and mark it accepted, forging a friendship the victim never agreed to and unlocking DMs with them.",
+   fix:"Add WITH CHECK (auth.uid()=addressee_id AND status='accepted') plus status='pending' to USING on friendships. Add a BEFORE UPDATE trigger on dm_messages/messages/friendships rejecting any column change beyond what each role is meant to touch (read_at only, for a non-sender)."},
+  {id:"M13", sev:"medium", src:"backend agent", title:"Free-tier paywall bypass via self-managed workout days (dormant until v2)",
+   file:"phase2h_client_plans.sql:36-44 + migrations/013_read_assigned_workout_content.sql",
+   scenario:"A client fully manages their own weekly_plans/workout_days, and the WITH CHECK constrains weekly_plan_id but not workout_id — so a client can point a day at any workout UUID including a premium one, and migration 013 grants read access on exactly that link with no check that the plan was genuinely coach-assigned. Needs the target workout's UUID and does nothing today since phase2n makes everyone premium — becomes a real paywall hole the day tiers return.",
+   fix:"Add a provenance check to 013's policies (assigned_by must be a real trainer, not the client themselves) and constrain workout_id in phase2h's WITH CHECK to workouts the client can already read."},
+  {id:"M14", sev:"medium", src:"backend agent", title:"Post moderation queue is decorative — status is never enforced in RLS",
+   file:"posts_select_visible / posts_insert_author policies",
+   scenario:"A pending column exists and the coach can approve posts in the UI, but the SELECT policy never filters on status (a pending post is visible immediately) and the INSERT policy never constrains it (defaults to 'approved', and nothing stops a client from just sending status:'approved' directly). The whole moderation feature is client-side theater at the database level.",
+   fix:"Filter posts_select_visible to status='approved' OR own post OR trainer; pin posts_insert_author's WITH CHECK so only a trainer can insert as 'approved', everyone else is forced to 'pending'."},
+  {id:"M15", sev:"medium", src:"backend agent", title:"Missing indexes on FK and RLS-predicate columns — will show up as production slowness first",
+   file:"~14 columns across post_comments, post_likes, dm_messages, workout_days, messages.recipient_id, meal_plan_assignments.user_id and others",
+   scenario:"Every one of these is either a foreign key with no index (so a parent DELETE — including the account-deletion fix in H9 — has to full-scan the child table) or a column referenced directly inside an RLS USING/WITH CHECK clause (re-evaluated per row scanned). messages.recipient_id in particular only has a partial index filtered to unread rows, so the common recipient_id=auth.uid() read for already-read messages can't use it at all.",
+   fix:"CREATE INDEX CONCURRENTLY on each column the backend report lists; make the messages index non-partial. Run Supabase's built-in advisor (get_advisors, security + performance) against the live project — it flags unindexed_foreign_keys and auth_rls_initplan automatically and should go in CI going forward."},
+  {id:"L11", sev:"low", src:"backend agent", title:"~25 SECURITY DEFINER functions are missing SET search_path hardening",
+   file:"is_trainer, user_tier, is_group_member, can_see_post, is_dm_participant and ~20 more",
+   scenario:"Only 2 of ~25 SECURITY DEFINER functions in the whole corpus (reassign_push_token, fn_push) carry the recommended `SET search_path` hardening. Exploiting this needs an attacker able to create objects earlier in the resolved search_path, which authenticated can't do on a stock Supabase project — so this is standing hardening, not an active hole. It matters because these functions ARE the authorization layer (is_trainer() alone gates ~20 policies).",
+   fix:"ALTER FUNCTION ... SET search_path = public, pg_temp on every SECURITY DEFINER function. Adopt as a standing rule: none ships without both this and an explicit REVOKE going forward."},
+  {id:"L12", sev:"low", src:"backend agent", title:"Data-integrity gaps: no duplicate-day guard, inconsistent FK targets, tier-downgrade locks users out of their own photos",
+   file:"workout_days (no UNIQUE constraint), nutrition_entries/water_intake (reference auth.users not profiles), progress_photos/body_measurements policies",
+   scenario:"Three separate small gaps: (1) nothing stops a client creating two workouts on the same plan day, since workout_days has no UNIQUE(weekly_plan_id, day_number) — and clients can write these rows themselves; (2) most tables reference profiles(id) but nutrition_entries/water_intake/meal_templates reference auth.users(id) instead, so deletion semantics differ per table inconsistently; (3) progress_photos/body_measurements policies are FOR ALL gated on premium tier — if a user is ever downgraded, they lose the ability to see OR delete their own past photos and measurements, not just add new ones. That third one is a real data-rights problem the moment tiers return.",
+   fix:"Add the UNIQUE constraint. Standardize all owner FKs on profiles(id). Split the progress_photos/body_measurements policies into a tier-free SELECT/DELETE and a tier-gated INSERT only."},
+  {id:"L13", sev:"low", src:"backend agent", title:"Push notification copy bug: likes and comments show a generic 'Известување' instead of real text",
+   file:"phase2j_push.sql:87-93 vs the notifications.type CHECK constraint",
+   scenario:"The push-copy switch statement matches on 'like'/'comment', but the actual column values inserted are 'post_like'/'post_comment' — so those case arms are unreachable dead code, and every like/comment notification silently falls through to a generic 'Известување' with just a bare name, not the real 'X ја лајкна твојата објава' copy. Purely a UX/copy bug, not security — worth an easy fix while touching this file for the other push-related items.",
+   fix:"Rename the case arms to match the real values ('post_like', 'post_comment') and add the missing 'coach_post'/'group_post' arms."},
+  {id:"L14", sev:"low", src:"backend agent", title:"Notification rows can be edited beyond just marking read",
+   file:"notifications UPDATE policy — USING(user_id=auth.uid()), no WITH CHECK",
+   scenario:"Same missing-WITH-CHECK pattern as everything else in this list, applied to your own notifications: you can rewrite type/actor_id/post_id on a notification you received, not just mark it read. Self-affecting only, so Low, but cheap to close in the same sweep as the other WITH CHECK fixes.",
+   fix:"Add WITH CHECK constraining the update to only the read column changing (needs a trigger, since a plain WITH CHECK can't express \"only this column changed\")."},
+  {id:"L15", sev:"low", src:"backend agent", title:"Demo seed script can delete a real account's history if ever re-run against production",
+   file:"demo_seed.sql:33-37 — unconditional DELETE against gogevgelija@gmail.com's user_id",
+   scenario:"The seed script unconditionally deletes workout_logs/weekly_plans/progress_entries/conversations for a hardcoded email. If that email is ever a real production account when this script gets re-run (e.g. during a future reset or a copy-paste mistake), their history is destroyed with no confirmation prompt.",
+   fix:"Move seed scripts to a directory that can't run against prod, and parameterise the target email/UUID instead of hardcoding it."},
+];
+
+const CLEAN = [
+  "All 33 public-schema tables have RLS enabled — no wide-open tables",
+  "No service-role key, Resend key, or management token in either client bundle",
+  "Zero dangerouslySetInnerHTML / innerHTML / eval anywhere in the web app",
+  "CSRF genuinely N/A — bearer JWT, no cookies, on both clients",
+  "Push-token registration has no client-side IDOR — RPC derives user from auth.uid() server-side",
+  "No deep-link attack surface on mobile — no scheme declared, no linking prop, detectSessionInUrl:false",
+  "Push routing is whitelisted — a spoofed push can't navigate anywhere arbitrary",
+  "push-dispatch and r2-sign-upload are both correctly gated (shared secret / trainer JWT check)",
+  "No dev-only bypass ships in the production build on either platform",
+  "Mobile session refresh handling (autoRefreshToken + AppState) is correct",
+  "Web TrainerGuard fails closed on a profile-load error — no window where a route renders unchecked",
+  "Only 2 policies use an unrestricted true predicate — both intentional public read-only reference data",
+  "notifications has no INSERT policy — correct and deliberate, only the SECURITY DEFINER triggers can write one",
+  "search_profiles is accidentally safe against anon (its own id&lt;&gt;auth.uid() filter excludes everyone when uid is null) — luck, not design, but currently fine",
+  "progress-photos is the one storage bucket that's genuinely private, with correct own-folder + trainer-read policies",
+];
+
+const ORDER = [
+  "<b>C1</b> — the trigger + column REVOKE on <code>profiles</code>. Nothing else matters until this closes; it's the root of H1, H8, and D1. While in that file, close D1 (same fix) and decide on D2 — near-zero marginal cost right now.",
+  "<b>C2</b> — re-privatise the storage buckets (chat-media, feed-images, meal-images) and lock down avatars. Zero-auth exploitable, same urgency tier as C1.",
+  "<b>H8</b> — add real WITH CHECK clauses to conversations/messages so the chat-impersonation push vector closes.",
+  "<b>H2</b> — add the ownership check in <code>useThread</code> plus the tightened conversations/messages policy on the web side.",
+  "Make the <b>H1</b> decision now that coach2 is a confirmed live account — single-coach documented limitation, or the full relationship-table migration — and act on it immediately either way.",
+  "<b>H9</b> — fix the account-deletion FK chain and ship a deletion RPC. This blocks App Store submission on its own; don't leave it for later.",
+  "<b>H10</b> — baseline the schema with <code>supabase db dump</code> and archive the loose files. Do this alongside the fixes above so they land as real, ordered migrations instead of more one-off patches.",
+  "Mobile: strip the 219 console calls and move session storage to SecureStore (M1, M2) — <i>before</i> adding a crash reporter, so you're not shipping PII to a third party.",
+  "Add Sentry to mobile (H4).",
+  "Web: add the security-headers block to vercel.json, ship CSP report-only first (H5).",
+  "Close send-notification's auth gap and the link-preview SSRF bracket bug (H6, H7).",
+  "OTP throttle + neutral account-exists messaging on both platforms (M3, M6).",
+  "M10/M11/M12 — revoke anon access on get_mini_profile/get_gamification, add the DM/friendship WITH CHECK fixes.",
+  "Raw-error-to-UI mapping on both platforms (M4).",
+  "R2 upload content-type/size validation (M7).",
+  "OTA code signing (M5).",
+  "DB function cleanup batch: drop decrement_unread_count + get_user_subscription_status, harden are_friends/reassign_push_token, add search_path to the rest (M8, M9, L8, L9, L11).",
+  "M15 — add the missing indexes, then run the Supabase advisor and wire it into CI.",
+  "Everything left in Low as you touch those files.",
+];
+
+// ---------- render ----------
+const cardsHost = {};
+document.querySelectorAll('.cards').forEach(el => cardsHost[el.dataset.sevGroup] = el);
+
+const STORE_KEY = 'dragon-punchlist-v1';
+let done = {};
+try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch(e) { done = {}; }
+function persist(){ try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch(e){} }
+
+function cardHTML(f){
+  return `<div class="card-top">
+    <input type="checkbox" class="cb" data-id="${f.id}" ${done[f.id] ? 'checked' : ''}/>
+    <div class="card-body">
+      <div class="card-title-row">
+        <span class="id">${f.id}</span>
+        <span class="sevpill ${f.sev}">${f.sev}</span>
+        <span class="card-title">${f.title}</span>
+        <span class="src">${f.src}</span>
+      </div>
+      <div class="filepath">${f.file}</div>
+      <p class="scenario">${f.scenario}</p>
+      <details><summary>Fix</summary><div class="fix">${f.fix}</div></details>
+    </div>
+  </div>`;
+}
+
+FINDINGS.forEach(f => {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.dataset.sev = f.sev;
+  card.dataset.id = f.id;
+  card.innerHTML = cardHTML(f);
+  if (done[f.id]) card.classList.add('done');
+  cardsHost[f.sev].appendChild(card);
+});
+
+document.getElementById('clean-grid').innerHTML = CLEAN.map(c =>
+  `<div class="clean-item"><span class="check">✓</span><span>${c}</span></div>`
+).join('');
+
+document.getElementById('order-list').innerHTML = ORDER.map(o => `<li>${o}</li>`).join('');
+
+// counts per severity (header + chip)
+['critical','high','medium','low','deferred'].forEach(sev => {
+  const n = FINDINGS.filter(f => f.sev === sev).length;
+  const headEl = document.getElementById('head-'+sev);
+  if (headEl) headEl.textContent = n + (n===1 ? ' finding' : ' findings');
+  const chipEl = document.getElementById('cnt-'+sev);
+  if (chipEl) chipEl.textContent = n;
+});
+
+function updateProgress(){
+  const total = FINDINGS.length;
+  const closed = FINDINGS.filter(f => done[f.id]).length;
+  document.getElementById('pfill').style.width = (total ? (closed/total*100) : 0) + '%';
+  document.getElementById('plabel').textContent = closed + ' / ' + total + ' closed';
+}
+updateProgress();
+
+document.addEventListener('change', e => {
+  if (!e.target.classList.contains('cb')) return;
+  const id = e.target.dataset.id;
+  done[id] = e.target.checked;
+  persist();
+  const card = document.querySelector('.card[data-id="'+id+'"]');
+  card.classList.toggle('done', e.target.checked);
+  updateProgress();
+  applyFilters();
+});
+
+// filters: severity toggle (multi) + view toggle (all/open/done)
+let activeSevs = new Set();
+let view = 'all';
+
+document.querySelectorAll('.chip[data-sev]').forEach(chip => {
+  chip.addEventListener('click', () => {
+    const sev = chip.dataset.sev;
+    if (activeSevs.has(sev)) { activeSevs.delete(sev); chip.classList.remove('active'); }
+    else { activeSevs.add(sev); chip.classList.add('active'); }
+    applyFilters();
+  });
+});
+document.querySelectorAll('.chip.view-toggle').forEach(chip => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('.chip.view-toggle').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    view = chip.dataset.view;
+    applyFilters();
+  });
+});
+
+function applyFilters(){
+  document.querySelectorAll('.card').forEach(card => {
+    const sevOk = activeSevs.size === 0 || activeSevs.has(card.dataset.sev);
+    const isDone = done[card.dataset.id];
+    const viewOk = view === 'all' || (view === 'open' && !isDone) || (view === 'done' && isDone);
+    card.classList.toggle('hidden', !(sevOk && viewOk));
+  });
+  document.querySelectorAll('section').forEach(sec => {
+    const group = sec.querySelector('.cards');
+    if (!group) return;
+    const anyVisible = [...group.children].some(c => !c.classList.contains('hidden'));
+    sec.style.display = anyVisible ? '' : 'none';
+  });
+}
+</script>

@@ -24,7 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react-native';
-import { startOfWeek, addDays, subDays, format } from 'date-fns';
+import { startOfWeek, subDays, format } from 'date-fns';
 import { mk } from 'date-fns/locale';
 import { ScreenContainer, ScreenErrorBoundary, TrendLineChart, TrendPoint } from '../../components/ui';
 import { MeasurementsCard } from '../../components/progress/MeasurementsCard';
@@ -41,7 +41,7 @@ import { hapticSelect } from '../../utils/haptics';
 import { FONTS, SPACING, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK, PHOTO_TYPE_LABELS_MK } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
-import type { Program, ProgressEntry, Workout, SetData, NutritionEntry } from '../../types/database';
+import type { Program, ProgressEntry, SetData, NutritionEntry } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
 
 type TrainerClientDetailParams = {
@@ -83,43 +83,10 @@ interface WeeklyPlanRow {
  * requested days all collided) fill whatever days are still open, in order,
  * so nothing gets silently dropped.
  */
-const buildWorkoutDayRows = (
-  workoutList: { id: string; day_numbers: number[] | null }[],
-  weeklyPlanId: string
-) => {
-  const assigned = new Map<number, { id: string }>();
-  const unplaced: { id: string }[] = [];
-  for (const w of workoutList) {
-    const validDays = [...new Set(w.day_numbers ?? [])].filter(d => d >= 1 && d <= 7);
-    if (validDays.length === 0) {
-      unplaced.push(w);
-      continue;
-    }
-    let placedAny = false;
-    for (const day of validDays) {
-      if (!assigned.has(day)) {
-        assigned.set(day, w);
-        placedAny = true;
-      }
-    }
-    if (!placedAny) unplaced.push(w);
-  }
-  for (let day = 1; day <= 7 && unplaced.length; day++) {
-    if (!assigned.has(day)) assigned.set(day, unplaced.shift()!);
-  }
-
-  return Array.from({ length: 7 }, (_, index) => {
-    const dayNumber = index + 1;
-    const workout = assigned.get(dayNumber);
-    return {
-      weekly_plan_id: weeklyPlanId,
-      day_number: dayNumber,
-      day_name: DAYS_OF_WEEK_MK[index],
-      workout_id: workout?.id ?? null,
-      is_rest_day: !workout,
-    };
-  });
-};
+// Day layout for an assigned program (which workout lands on which weekday)
+// now lives in the assign_program_to_client() DB function
+// (supabase/migrations/041) so it runs in the same transaction as the
+// inserts it feeds.
 
 const formatWeight = (value: number): string => {
   return value.toFixed(1).replace('.', ',');
@@ -442,44 +409,21 @@ const TrainerClientDetailContent: React.FC = () => {
     try {
       setAssigning(true);
 
-      const { data: workouts, error: workoutsError } = await supabase
-        .from('workouts')
-        .select('*')
-        .eq('program_id', programId)
-        .order('created_at', { ascending: true });
-
-      if (workoutsError) throw workoutsError;
-
-      const workoutList: Workout[] = workouts || [];
-      const totalWeeks = Math.max(1, programs.find((p) => p.id === programId)?.duration_weeks || 1);
-
-      // Assign every week of the program upfront, each repeating the same
-      // day/workout layout, so a 4-week program shows all 4 weeks right
-      // away instead of only ever having week 1.
-      for (let week = 1; week <= totalWeeks; week++) {
-        const weekMonday = addDays(weekStart, (week - 1) * 7);
-        const weekSunday = addDays(weekMonday, 6);
-
-        const { data: newPlan, error: planError } = await supabase
-          .from('weekly_plans')
-          .insert({
-            user_id: clientId,
-            program_id: programId,
-            week_number: week,
-            start_date: localDateString(weekMonday),
-            end_date: localDateString(weekSunday),
-            assigned_by: user.id,
-          })
-          .select()
-          .single();
-
-        if (planError) throw planError;
-
-        const workoutDayRows = buildWorkoutDayRows(workoutList, newPlan.id);
-
-        const { error: daysError } = await supabase.from('workout_days').insert(workoutDayRows);
-        if (daysError) throw daysError;
-      }
+      // One RPC, one transaction (migrations/041). This used to be 2×weeks
+      // separate inserts (weekly_plans, then its workout_days) — if any
+      // later one failed, the earlier rows stayed: a plan with zero days
+      // that neither side could see, while the client still got the
+      // "program assigned" push. All-or-nothing now, and a single request
+      // instead of up to 8 also shrinks the window in which a lapsing
+      // session token can drop the coach's identity mid-flow. RLS still
+      // applies inside the function (SECURITY INVOKER), so it is exactly as
+      // trainer-gated as the direct inserts were.
+      const { error: assignError } = await supabase.rpc('assign_program_to_client', {
+        p_client_id: clientId,
+        p_program_id: programId,
+        p_week_start: localDateString(weekStart),
+      });
+      if (assignError) throw assignError;
 
       Alert.alert('Успешно', 'Програмата е доделена.');
       setSelectedProgramId(null);
