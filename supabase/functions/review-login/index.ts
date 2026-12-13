@@ -40,27 +40,32 @@ const json = (body: unknown, status = 200, cors: Record<string, string> = {}) =>
 // public.review_login_attempts (migrations/019_review_login_rate_limit.sql)
 // instead of per-instance memory, so a cold start (which Deno edge
 // functions hit often) can no longer hand an attacker a fresh budget.
-// Two buckets, same shape as before: per-IP (MAX_ATTEMPTS) and a 'global'
-// row (MAX_GLOBAL_ATTEMPTS) so rotating source IPs can't route around the
-// per-IP cap. Only FAILED attempts are recorded — the allowlisted accounts'
-// own successful logins never consume the shared budget.
+// Two buckets: per-IP (MAX_ATTEMPTS) and a 'global' row
+// (MAX_GLOBAL_ATTEMPTS) so rotating source IPs can't route around the
+// per-IP cap. Every attempt is counted BEFORE the code is compared (the RPC
+// increments atomically and returns the new count), so a burst of parallel
+// requests can't all slip through ahead of the counter. Successful logins
+// therefore use one attempt too. Emails outside the allowlist can never
+// succeed, so they only count against their IP, not the shared budget.
 const MAX_ATTEMPTS = 8;
 const MAX_GLOBAL_ATTEMPTS = 30;
 const WINDOW_SECONDS = 10 * 60;
 
-async function isLockedOut(admin: ReturnType<typeof createClient>, ip: string): Promise<boolean> {
-  const [{ data: ipLocked }, { data: globalLocked }] = await Promise.all([
-    admin.rpc('review_login_is_locked_out', { p_bucket_key: ip, p_max_attempts: MAX_ATTEMPTS, p_window_seconds: WINDOW_SECONDS }),
-    admin.rpc('review_login_is_locked_out', { p_bucket_key: 'global', p_max_attempts: MAX_GLOBAL_ATTEMPTS, p_window_seconds: WINDOW_SECONDS }),
-  ]);
-  return Boolean(ipLocked) || Boolean(globalLocked);
-}
-
-async function recordFailure(admin: ReturnType<typeof createClient>, ip: string): Promise<void> {
-  await Promise.all([
-    admin.rpc('review_login_record_failure', { p_bucket_key: ip, p_window_seconds: WINDOW_SECONDS }),
-    admin.rpc('review_login_record_failure', { p_bucket_key: 'global', p_window_seconds: WINDOW_SECONDS }),
-  ]);
+/** Counts one attempt and says whether it is within the limit. Fails closed. */
+async function takeAttempt(
+  admin: ReturnType<typeof createClient>,
+  bucketKey: string,
+  maxAttempts: number
+): Promise<boolean> {
+  const { data, error } = await admin.rpc('review_login_record_failure', {
+    p_bucket_key: bucketKey,
+    p_window_seconds: WINDOW_SECONDS,
+  });
+  if (error || typeof data !== 'number') {
+    console.error('review-login: attempt counter failed', error);
+    return false;
+  }
+  return data <= maxAttempts;
 }
 
 /** email (lowercased) -> fixed code, merged from the JSON secret and the legacy pair. */
@@ -100,7 +105,7 @@ Deno.serve(async (req) => {
   // gateway hop, which the client cannot forge.
   const forwardedFor = req.headers.get('x-forwarded-for');
   const ip = forwardedFor?.split(',').pop()?.trim() || 'unknown';
-  if (await isLockedOut(admin, ip)) return respond({ error: 'too many attempts' }, 429);
+  if (!(await takeAttempt(admin, ip, MAX_ATTEMPTS))) return respond({ error: 'too many attempts' }, 429);
 
   const { email, token } = await req.json().catch(() => ({ email: null, token: null }));
 
@@ -109,8 +114,11 @@ Deno.serve(async (req) => {
 
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const expectedCode = accounts.get(normalizedEmail);
-  if (!expectedCode || typeof token !== 'string' || token.trim() !== expectedCode) {
-    await recordFailure(admin, ip);
+  if (!expectedCode) return respond({ error: 'invalid credentials' }, 401);
+  if (!(await takeAttempt(admin, 'global', MAX_GLOBAL_ATTEMPTS))) {
+    return respond({ error: 'too many attempts' }, 429);
+  }
+  if (typeof token !== 'string' || token.trim() !== expectedCode) {
     return respond({ error: 'invalid credentials' }, 401);
   }
 

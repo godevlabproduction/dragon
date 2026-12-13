@@ -138,7 +138,7 @@ export const APP_CONFIG = {
   APP_NAME: 'Dragon',
   SUPPORT_EMAIL: 'coachdragonn@gmail.com',
   TERMS_URL: '',
-  PRIVACY_URL: '',
+  PRIVACY_URL: 'https://www.draganjovanov.com/privacy',
 };
 
 export const YOUTUBE_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/;

@@ -68,9 +68,8 @@ Deno.serve(async (req) => {
   const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
   if (deleteError) {
     console.error('delete-own-account: deleteUser failed', deleteError);
-    // TEMP diagnostic (23 Aug 2026): surfacing the real message/code so it's
-    // visible on-device without needing to pull function logs separately.
-    return respond({ error: `deleteUser: ${deleteError.message ?? deleteError.code ?? 'unknown'}` }, 500);
+    // Details stay in the function logs; the caller only gets a generic error.
+    return respond({ error: 'delete failed' }, 500);
   }
 
   return respond({ success: true });

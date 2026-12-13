@@ -6,7 +6,7 @@
  */
 
 import React, { useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, Switch } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, Switch, Linking } from 'react-native';
 import {
   UserCog,
   CalendarClock,
@@ -17,6 +17,7 @@ import {
   UserPlus,
   Eye,
   Award,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -27,7 +28,7 @@ import { useWorkoutStats } from '../../hooks/useWorkoutStats';
 import { useProgress } from '../../hooks/useProgress';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
 import { Skeleton, useToast } from '../../components/common';
-import { FONTS, SPACING } from '../../utils/constants';
+import { APP_CONFIG, FONTS, SPACING } from '../../utils/constants';
 import { useTheme, ThemeMode } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 
@@ -159,6 +160,13 @@ const ProfileContent: React.FC = () => {
     );
   };
 
+  const openPrivacyPolicy = () => {
+    Linking.openURL(APP_CONFIG.PRIVACY_URL).catch(err => {
+      console.error('❌ open privacy policy:', err);
+      toast.error('Страницата не се отвори. Обиди се повторно.');
+    });
+  };
+
   const initial = (profile.full_name || profile.username || '?').charAt(0).toUpperCase();
   const weightValue = latestEntry?.weight_kg != null ? String(Math.round(latestEntry.weight_kg * 10) / 10) : '-';
   const appVersion = Constants.expoConfig?.version || '1.0.0';
@@ -241,6 +249,8 @@ const ProfileContent: React.FC = () => {
             thumbColor={shareProgress ? colors.primary : colors.lightGray}
           />
         </View>
+        <View style={styles.divider} />
+        <MenuRow icon={ShieldCheck} label="Политика за приватност" onPress={openPrivacyPolicy} />
       </View>
 
       {/* Appearance */}
