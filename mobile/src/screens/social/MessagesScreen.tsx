@@ -12,6 +12,7 @@ import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
 import Avatar from '../../components/common/Avatar';
 import EmptyState from '../../components/common/EmptyState';
 import { supabase } from '../../services/supabase';
+import { getMainTrainerId } from '../../services/trainer';
 import { useDmThreads } from '../../hooks/useDm';
 import { getMutedThreadIds } from '../../hooks/useMutedThreads';
 import { useAuthContext } from '../../contexts/AuthContext';
@@ -48,20 +49,18 @@ const MessagesContent: React.FC = () => {
   const fetchTrainerThread = useCallback(async () => {
     if (!user) return;
     try {
-      const { data: trainerProfile } = await supabase
-        .from('public_profiles')
-        .select('*')
-        .eq('is_trainer', true)
-        .limit(1)
-        .maybeSingle();
-
       let lastMessage: string | null = null;
       let unread = 0;
       const { data: conv } = await supabase
         .from('conversations')
-        .select('id')
+        .select('id, trainer_id')
         .eq('user_id', user.id)
         .maybeSingle();
+      // The trainer this client already talks to, else the one they will.
+      const trainerId = conv?.trainer_id ?? (await getMainTrainerId());
+      const { data: trainerProfile } = trainerId
+        ? await supabase.from('public_profiles').select('*').eq('id', trainerId).maybeSingle()
+        : { data: null };
       if (conv) {
         const [{ data: last }, { count }, muted] = await Promise.all([
           supabase

@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { supabase } from '../services/supabase';
+import { getMainTrainerId } from '../services/trainer';
 import { Message, Conversation } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import {
@@ -185,20 +186,14 @@ export const useChat = (conversationId?: string) => {
 
         // First open (client flow only): create the conversation with the trainer
         if (!activeConv && !conversationId) {
-          const { data: trainer, error: trainerError } = await supabase
-            .from('profiles')
-            .select('id')
-            .eq('is_trainer', true)
-            .limit(1)
-            .single();
-
-          if (trainerError || !trainer) {
+          const trainerId = await getMainTrainerId();
+          if (!trainerId) {
             throw new Error('Тренерот не е достапен во моментов.');
           }
 
           const { data: newConv, error: createError } = await supabase
             .from('conversations')
-            .insert({ user_id: user.id, trainer_id: trainer.id })
+            .insert({ user_id: user.id, trainer_id: trainerId })
             .select()
             .single();
 

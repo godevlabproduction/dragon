@@ -40,6 +40,7 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { supabase } from '../../services/supabase';
+import { getMainTrainerId } from '../../services/trainer';
 import { queueOfflineAction, writeWorkoutLog, isOnline } from '../../services/offline';
 import {
   saveSession,
@@ -192,11 +193,11 @@ const notifyCoachOfCompletion = async (userId: string, reportCard: any) => {
     conv = existing as { id: string; trainer_id: string } | null;
 
     if (!conv) {
-      const { data: trainer } = await supabase.from('profiles').select('id').eq('is_trainer', true).limit(1).single();
-      if (!trainer) return;
+      const trainerId = await getMainTrainerId();
+      if (!trainerId) return;
       const { data: created } = await supabase
         .from('conversations')
-        .insert({ user_id: userId, trainer_id: trainer.id })
+        .insert({ user_id: userId, trainer_id: trainerId })
         .select('id, trainer_id')
         .single();
       conv = created as { id: string; trainer_id: string } | null;

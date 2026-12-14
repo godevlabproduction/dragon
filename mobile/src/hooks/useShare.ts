@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../services/supabase';
+import { getMainTrainerId } from '../services/trainer';
 import { useAuthContext } from '../contexts/AuthContext';
 import { ShareCard } from '../types/cards';
 import { toUserMessage } from '../utils/errors';
@@ -38,16 +39,11 @@ export const useShare = () => {
           .eq('user_id', user.id)
           .maybeSingle();
         if (!conv) {
-          const { data: trainer } = await supabase
-            .from('profiles')
-            .select('id')
-            .eq('is_trainer', true)
-            .limit(1)
-            .single();
-          if (!trainer) throw new Error('Нема тренер');
+          const trainerId = await getMainTrainerId();
+          if (!trainerId) throw new Error('Нема тренер');
           const { data: created, error: convErr } = await supabase
             .from('conversations')
-            .insert({ user_id: user.id, trainer_id: trainer.id })
+            .insert({ user_id: user.id, trainer_id: trainerId })
             .select('id, trainer_id')
             .single();
           if (convErr) {
