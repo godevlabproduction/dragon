@@ -11,7 +11,9 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { startOfWeek } from 'date-fns';
 import { supabase, getCurrentUserId } from './supabase';
+import { localDateString } from '../utils/formatters';
 
 // Configure notification behavior
 Notifications.setNotificationHandler({
@@ -275,28 +277,107 @@ export const clearBadge = async (): Promise<void> => {
 // Rescheduled on every login so times stay correct after reinstall.
 // ---------------------------------------------------------------------------
 
-const REMINDER_IDS = ['daily-workout-reminder', 'daily-nutrition-reminder'];
+const NUTRITION_REMINDER_ID = 'daily-nutrition-reminder';
+const workoutReminderId = (day: number) => `workout-reminder-${day}`; // 1 = Monday
+// Versions before 1.2.0 had one workout reminder for every day, rest days too.
+const OLD_WORKOUT_REMINDER_ID = 'daily-workout-reminder';
+const WEEK = [1, 2, 3, 4, 5, 6, 7];
 
-export const cancelDailyReminders = async (): Promise<void> => {
-  for (const id of REMINDER_IDS) {
-    await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
-  }
+/** This week's plans, as much of them as the reminder needs. */
+export interface ReminderPlan {
+  workout_days?: { day_number: number; is_rest_day: boolean; workout_id?: string | null }[] | null;
+}
+
+/**
+ * Weekdays (1 = Monday) that get a workout reminder: every day with a workout
+ * in at least one plan. Without a plan there are no rest days, so all seven.
+ */
+export const reminderDays = (plans: ReminderPlan[]): number[] => {
+  if (!plans.length) return WEEK;
+  const days = plans.flatMap((p) => p.workout_days ?? []);
+  return WEEK.filter((n) => days.some((d) => d.day_number === n && !d.is_rest_day && d.workout_id));
 };
 
-export const scheduleDailyReminders = async (): Promise<void> => {
-  try {
-    await cancelDailyReminders();
+// Client the reminders on this phone are for; null when signed out or trainer.
+// A plan that finishes loading after sign-out must not bring them back.
+let remindersUserId: string | null = null;
+let scheduledDays: string | null = null;
+// One change at a time, so a cancel and a schedule can't interleave.
+let reminderQueue: Promise<void> = Promise.resolve();
+
+const enqueueReminderJob = (job: () => Promise<void>): Promise<void> => {
+  reminderQueue = reminderQueue.then(job).catch((e) => {
+    console.log('⏰ Reminder scheduling unavailable:', (e as any)?.message);
+  });
+  return reminderQueue;
+};
+
+const cancelReminder = (id: string) =>
+  Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+
+export const cancelDailyReminders = (): Promise<void> => {
+  remindersUserId = null;
+  return enqueueReminderJob(async () => {
+    scheduledDays = null;
+    for (const id of [NUTRITION_REMINDER_ID, OLD_WORKOUT_REMINDER_ID, ...WEEK.map(workoutReminderId)]) {
+      await cancelReminder(id);
+    }
+  });
+};
+
+/** Match the workout reminders to this week's plans. Repeats weekly. */
+export const syncWorkoutReminders = (userId: string, plans: ReminderPlan[]): Promise<void> =>
+  enqueueReminderJob(async () => {
+    if (remindersUserId !== userId) return;
+    const days = reminderDays(plans);
+    const key = days.join(',');
+    if (key === scheduledDays) return;
+    scheduledDays = null; // stays unknown if a step below fails, so it is retried
+
+    await cancelReminder(OLD_WORKOUT_REMINDER_ID);
+    for (const day of WEEK) {
+      await cancelReminder(workoutReminderId(day));
+      if (!days.includes(day)) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: workoutReminderId(day),
+        content: {
+          title: 'Време е за тренинг',
+          body: 'Провери го денешниот тренинг и започни.',
+          data: { type: 'reminder_workout' },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+          weekday: (day % 7) + 1, // Expo counts from Sunday = 1
+          hour: 18,
+          minute: 0,
+        },
+      });
+    }
+    scheduledDays = key;
+    console.log('⏰ Workout reminders on days:', key || 'none');
+  });
+
+/** Load this week's plans and match the reminders. Offline keeps the old ones. */
+export const refreshWorkoutReminders = async (userId: string): Promise<void> => {
+  const { data, error } = await supabase
+    .from('weekly_plans')
+    .select('workout_days(day_number, is_rest_day, workout_id)')
+    .eq('user_id', userId)
+    .eq('start_date', localDateString(startOfWeek(new Date(), { weekStartsOn: 1 })));
+  if (error) {
+    console.log('⏰ Could not read the plan for reminders:', error.message);
+    return;
+  }
+  await syncWorkoutReminders(userId, (data ?? []) as ReminderPlan[]);
+};
+
+export const scheduleDailyReminders = async (userId: string): Promise<void> => {
+  remindersUserId = userId;
+  await enqueueReminderJob(async () => {
+    if (remindersUserId !== userId) return;
+    await cancelReminder(NUTRITION_REMINDER_ID);
     await Notifications.scheduleNotificationAsync({
-      identifier: 'daily-workout-reminder',
-      content: {
-        title: 'Време е за тренинг',
-        body: 'Провери го денешниот тренинг и започни.',
-        data: { type: 'reminder_workout' },
-      },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 18, minute: 0 },
-    });
-    await Notifications.scheduleNotificationAsync({
-      identifier: 'daily-nutrition-reminder',
+      identifier: NUTRITION_REMINDER_ID,
       content: {
         title: 'Запиши ја исхраната',
         body: 'Внеси што јадеше денес во дневникот.',
@@ -304,10 +385,8 @@ export const scheduleDailyReminders = async (): Promise<void> => {
       },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: 20, minute: 30 },
     });
-    console.log('⏰ Daily reminders scheduled');
-  } catch (e) {
-    console.log('⏰ Reminder scheduling unavailable:', (e as any)?.message);
-  }
+  });
+  await refreshWorkoutReminders(userId);
 };
 
 /** Route a tapped notification to the right screen. */

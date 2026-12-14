@@ -6,7 +6,7 @@
  * (no completed workout in >=7 days, or none at all).
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, RefreshControl } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -14,7 +14,7 @@ import { ChevronRight, CheckCircle } from 'lucide-react-native';
 import { format } from 'date-fns';
 import { mk } from 'date-fns/locale';
 import { ScreenContainer, ScreenErrorBoundary, SkeletonRows } from '../../components/ui';
-import { Avatar, EmptyState, Skeleton } from '../../components/common';
+import { Avatar, EmptyState, Skeleton, useToast } from '../../components/common';
 import { supabase } from '../../services/supabase';
 import { FONTS, SPACING } from '../../utils/constants';
 import { localDateString } from '../../utils/formatters';
@@ -23,12 +23,12 @@ import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
 const ATTENTION_DAYS_THRESHOLD = 7;
 const ATTENTION_LIST_CAP = 6;
-const LOG_LOOKBACK_DAYS = 30;
 
 interface AttentionClient {
   client: Profile;
@@ -64,6 +64,7 @@ const mondayOfThisWeek = (): Date => {
 
 const TrainerDashboardContent: React.FC = () => {
   const navigation = useNavigation<NavigationProp>();
+  const toast = useToast();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
@@ -77,91 +78,87 @@ const TrainerDashboardContent: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async (isRefresh = false) => {
+  // Once there is something on screen, a failed refresh keeps it there.
+  const loadedRef = useRef(false);
+
+  const fetchData = useCallback(async (): Promise<boolean> => {
     try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      if (!loadedRef.current) setLoading(true);
       setError(null);
 
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('is_trainer', false)
-        .order('created_at', { ascending: false });
-
-      if (profilesError) throw profilesError;
-
-      const clientList = profiles || [];
-      setClients(clientList);
-
-      const todayStr = localDateString();
-      const monday = mondayOfThisWeek();
-      const lookback = new Date();
-      lookback.setDate(lookback.getDate() - LOG_LOOKBACK_DAYS);
-
-      let latest: Record<string, string> = {};
-      let todaySet = new Set<string>();
-      let weekSet = new Set<string>();
-
-      if (clientList.length > 0) {
-        const userIds = clientList.map(c => c.id);
-        const { data: logs, error: logsError } = await supabase
+      const [profilesRes, logsRes, conversationsRes] = await Promise.all([
+        supabase
+          .from('profiles')
+          // Only the newest finished workout per client, however old it is ·
+          // same source as the "Клиенти" tab, so both show the same number.
+          .select('*, workout_logs(completed_at)')
+          .eq('is_trainer', false)
+          .not('workout_logs.completed_at', 'is', null)
+          .order('created_at', { ascending: false })
+          .order('completed_at', { referencedTable: 'workout_logs', ascending: false })
+          .limit(1, { referencedTable: 'workout_logs' }),
+        supabase
           .from('workout_logs')
-          .select('user_id, started_at, completed_at')
-          .in('user_id', userIds)
+          .select('user_id, started_at')
           .not('completed_at', 'is', null)
-          .gte('started_at', lookback.toISOString())
-          .order('started_at', { ascending: false });
+          .gte('started_at', mondayOfThisWeek().toISOString()),
+        supabase.from('conversations').select('unread_count_trainer'),
+      ]);
 
-        if (logsError) throw logsError;
+      if (profilesRes.error) throw profilesRes.error;
+      if (logsRes.error) throw logsRes.error;
+      if (conversationsRes.error) throw conversationsRes.error;
 
-        (logs || []).forEach((log: { user_id: string; started_at: string; completed_at: string | null }) => {
-          if (!latest[log.user_id]) {
-            latest[log.user_id] = log.started_at;
-          }
-          const startedAt = new Date(log.started_at);
-          if (localDateString(startedAt) === todayStr) {
-            todaySet.add(log.user_id);
-          }
-          if (startedAt >= monday) {
-            weekSet.add(log.user_id);
-          }
-        });
-      }
+      const latest: Record<string, string> = {};
+      const clientList = (profilesRes.data || []).map(({ workout_logs, ...client }) => {
+        const completedAt = workout_logs?.[0]?.completed_at;
+        if (completedAt) latest[client.id] = completedAt;
+        return client as Profile;
+      });
 
+      const clientIds = new Set(clientList.map(c => c.id));
+      const todayStr = localDateString();
+      const todaySet = new Set<string>();
+      const weekSet = new Set<string>();
+      (logsRes.data || []).forEach((log: { user_id: string; started_at: string }) => {
+        // The coach's own workouts don't count.
+        if (!clientIds.has(log.user_id)) return;
+        weekSet.add(log.user_id);
+        if (localDateString(new Date(log.started_at)) === todayStr) todaySet.add(log.user_id);
+      });
+
+      setClients(clientList);
       setLatestByClient(latest);
       setTrainedTodayCount(todaySet.size);
       setTrainedThisWeekCount(weekSet.size);
-
-      const { data: conversations, error: conversationsError } = await supabase
-        .from('conversations')
-        .select('unread_count_trainer');
-
-      if (conversationsError) throw conversationsError;
-
-      const unread = (conversations || []).reduce(
-        (sum: number, c: { unread_count_trainer: number }) => sum + (c.unread_count_trainer || 0),
-        0
+      setUnreadTotal(
+        (conversationsRes.data || []).reduce(
+          (sum: number, c: { unread_count_trainer: number }) => sum + (c.unread_count_trainer || 0),
+          0
+        )
       );
-      setUnreadTotal(unread);
+      loadedRef.current = true;
+      return true;
     } catch (err: any) {
       console.error('❌ Error fetching trainer dashboard:', err);
-      setError(toUserMessage(err));
+      if (!loadedRef.current) setError(toUserMessage(err));
+      return false;
     } finally {
       setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  // Also does the first load. Unread messages and finished workouts change
+  // while the coach is on another tab.
+  useFocusRefetch(fetchData, 5_000);
 
-  const handleRefresh = () => {
-    fetchData(true);
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    const ok = await fetchData();
+    setRefreshing(false);
+    if (!ok && loadedRef.current) {
+      toast.error('Не успеа освежувањето. Проверете ја интернет врската.');
+    }
   };
 
   // Derived once per data change, not on every render (P36).

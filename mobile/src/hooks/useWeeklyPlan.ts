@@ -10,6 +10,7 @@ import { useAuthContext } from '../contexts/AuthContext';
 import { startOfWeek, addWeeks } from 'date-fns';
 import { localDateString } from '../utils/formatters';
 import { toUserMessage } from '../utils/errors';
+import { syncWorkoutReminders } from '../services/notifications';
 
 /**
  * @param weekOffset 0 = current week, negative = past weeks, positive = future weeks.
@@ -74,6 +75,8 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
       }
 
       setWeeklyPlans(data || []);
+      // A moved workout or a newly activated plan changes the rest days.
+      if (weekOffset === 0) void syncWorkoutReminders(user.id, data || []);
     } catch (err: any) {
       if (request !== requestRef.current) return;
       console.error('❌ Error fetching weekly plan:', err);

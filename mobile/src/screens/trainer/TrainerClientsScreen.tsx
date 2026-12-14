@@ -6,7 +6,7 @@
  * for that client.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -20,6 +20,7 @@ import type { AppColors } from '../../theme/palettes';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -61,9 +62,13 @@ const TrainerClientsContent: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
 
+  // Once the list is on screen, a refresh updates it in place and a failed one
+  // keeps it (and the typed search) there.
+  const loadedRef = useRef(false);
+
   const fetchClients = useCallback(async () => {
     try {
-      setLoading(true);
+      if (!loadedRef.current) setLoading(true);
       setError(null);
 
       const { data: profiles, error: profilesError } = await supabase
@@ -88,17 +93,17 @@ const TrainerClientsContent: React.FC = () => {
         if (completedAt) latestByUser[client.id] = completedAt;
       });
       setLastWorkoutByClient(latestByUser);
+      loadedRef.current = true;
     } catch (err: any) {
       console.error('❌ Error fetching clients:', err);
-      setError(toUserMessage(err));
+      if (!loadedRef.current) setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchClients();
-  }, [fetchClients]);
+  // Also does the first load. Clients train while the coach is on another tab.
+  useFocusRefetch(fetchClients, 5_000);
 
   const visibleClients = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();

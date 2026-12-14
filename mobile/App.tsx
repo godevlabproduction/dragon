@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
@@ -26,6 +27,7 @@ import { ForceUpdateGate } from './src/components/ForceUpdateGate';
 import {
   registerForPushNotifications,
   scheduleDailyReminders,
+  refreshWorkoutReminders,
   cancelDailyReminders,
   setupNotificationListeners,
   routeFromNotification,
@@ -58,12 +60,26 @@ const PushRegistration = () => {
     }
     if (profileId !== userId) return;
 
+    let active = true;
     void (async () => {
       await registerForPushNotifications();
+      if (!active) return; // signed out while the permission prompt was open
       // "Start today's workout" and "log your meals" are for clients only.
       if (isTrainer) await cancelDailyReminders();
-      else await scheduleDailyReminders();
+      else await scheduleDailyReminders(userId);
     })();
+
+    // The app can stay open in the background for weeks · a new week or a plan
+    // the coach just assigned changes which days are rest days.
+    const sub = isTrainer
+      ? null
+      : AppState.addEventListener('change', state => {
+          if (state === 'active') void refreshWorkoutReminders(userId);
+        });
+    return () => {
+      active = false;
+      sub?.remove();
+    };
   }, [userId, profileId, isTrainer, loading]);
 
   return null;
