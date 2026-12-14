@@ -20,6 +20,7 @@ import { FONTS, SPACING } from '../../utils/constants';
 import { localDateString } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
@@ -223,6 +224,7 @@ const TrainerDashboardContent: React.FC = () => {
       >
         <Text style={styles.header}>Преглед</Text>
         <Text style={styles.subtitle}>{dateSubtitle}</Text>
+        <GymPhoto source={GYM_PHOTOS.reception} height={130} style={{ marginBottom: SPACING.md }} />
 
         <View style={styles.statRow}>
           <View style={styles.statCard}>

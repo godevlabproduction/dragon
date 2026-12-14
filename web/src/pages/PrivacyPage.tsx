@@ -92,5 +92,5 @@ const ulStyle: CSSProperties = {
 };
 
 const linkStyle: CSSProperties = {
-  color: '#38bdf8',
+  color: '#5aa242',
 };

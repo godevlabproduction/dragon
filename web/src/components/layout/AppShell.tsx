@@ -80,7 +80,7 @@ const AppShell = () => {
     <div className={`shell${collapsed ? ' shell--collapsed' : ''}`}>
       <aside className="shell__sidebar">
         <div className="shell__brand">
-          <span className="shell__brand-mark">D</span>
+          <img className="shell__brand-mark" src="/emblem.png" alt="" />
           <span className="shell__brand-word">Dragon</span>
         </div>
 

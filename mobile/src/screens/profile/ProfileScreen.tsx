@@ -31,6 +31,7 @@ import { Skeleton, useToast } from '../../components/common';
 import { APP_CONFIG, FONTS, SPACING } from '../../utils/constants';
 import { useTheme, ThemeMode } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 
 const THEME_OPTIONS: { mode: ThemeMode; label: string }[] = [
   { mode: 'system', label: 'Систем' },
@@ -174,6 +175,7 @@ const ProfileContent: React.FC = () => {
   return (
     <ScreenContainer withHeader hasDock={false}>
       {/* Header */}
+      <GymPhoto source={GYM_PHOTOS.reception} height={140} style={styles.cover} />
       <View style={styles.header}>
         <View style={styles.avatarRing}>
           {profile.avatar_url ? (
@@ -332,6 +334,9 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'center',
     marginBottom: SPACING.lg,
   },
+  cover: {
+    marginBottom: -56,
+  },
   avatarRing: {
     width: 112,
     height: 112,
@@ -339,7 +344,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderWidth: 4,
     borderColor: c.primary,
     padding: SPACING.xs,
-    backgroundColor: c.surface,
+    backgroundColor: c.surfaceOpaque,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,

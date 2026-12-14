@@ -96,7 +96,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     // RN StyleSheet has no linear-gradient — expo-linear-gradient wasn't
     // pulled in for one placeholder tile) so the icon placeholder reads as
     // an intentional tile, not a flat empty box.
-    backgroundColor: '#141d29',
+    backgroundColor: '#1B2113',
   },
   image: {
     width: '100%',

@@ -22,35 +22,22 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ navigation }) => {
 
   return (
     <ImageBackground
-      source={require('../../../assets/images/auth-background.png')}
+      source={require('../../../assets/brand/pocetok.jpg')}
       style={styles.hero}
       resizeMode="cover"
     >
       <LinearGradient
-        colors={['rgba(9,12,18,0.25)', 'rgba(9,12,18,0.45)', 'rgba(9,12,18,0.92)']}
+        colors={['rgba(12,14,8,0.10)', 'rgba(12,14,8,0.30)', 'rgba(12,14,8,0.97)']}
         locations={[0, 0.5, 1]}
         style={StyleSheet.absoluteFillObject}
       />
 
       <SafeAreaView style={styles.content}>
-        <Text style={styles.brandMark}>DRAGON</Text>
-
         <View style={styles.spacer} />
 
         <View style={styles.footer}>
-          <Text style={styles.headline}>
-            Тренирај со{'\n'}
-            <Text
-              style={styles.headlineName}
-              onPress={() => navigation.navigate('CoachStory')}
-              suppressHighlighting
-            >
-              Драган Јованов
-            </Text>
-          </Text>
-          <Text style={styles.subtitle}>
-            Личен план, исхрана и напредок · на едно место, со твојот тренер.
-          </Text>
+          <Text style={styles.headline}>Твојата теретана, во твојот џеб.</Text>
+          <Text style={styles.subtitle}>План, исхрана и напредок на едно место.</Text>
 
           <View style={styles.buttonGroup}>
             <Button

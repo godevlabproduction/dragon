@@ -5,31 +5,31 @@
  */
 
 export const COLORS = {
-  // Dragon identity · deep dark + sky blue glass
-  background: '#131313',      // deep black base (AmbientBackground draws over it)
+  // Dragon identity · deep dark + gym wall green glass
+  background: '#0C0E08',      // deep black base (AmbientBackground draws over it)
   // Translucent surfaces: cards read as panels over the ambient gradient
   // instead of flat gray boxes. Keep alphas low · they stack.
   surface: 'rgba(255,255,255,0.05)',
   surfaceHigh: 'rgba(255,255,255,0.10)',
   surfaceHighest: 'rgba(255,255,255,0.15)',
-  surfaceOpaque: '#1C1B1B',   // for sheets/modals that must not show through
+  surfaceOpaque: '#171A12',   // for sheets/modals that must not show through
   border: 'rgba(255,255,255,0.09)',
-  primary: '#38BDF8',         // sky blue · primary actions ONLY
+  primary: '#5AA242',         // gym wall green · primary actions ONLY
   onPrimary: '#090909',       // text on primary
   text: '#FFFFFF',
   textSecondary: '#E5E2E1',   // on-surface
-  textMuted: '#A3AEBD',       // on-surface-variant, captions/labels (cool gray to match blue)
-  success: '#27C96D',
+  textMuted: '#B5B9BC',       // on-surface-variant, captions/labels (neutral gray)
+  success: '#5AA242',
   error: '#FF4B4B',
   warning: '#F59E0B',
   info: '#3B82F6',
 
   // Legacy aliases (keep old references compiling; map to new palette)
-  primaryDark: '#0EA5E9',
-  primaryLight: '#7DD3FC',
-  secondary: '#38BDF8',
-  secondaryLight: '#7DD3FC',
-  accent: '#38BDF8',
+  primaryDark: '#3E7A2C',
+  primaryLight: '#8CCB75',
+  secondary: '#5AA242',
+  secondaryLight: '#8CCB75',
+  accent: '#5AA242',
   black: '#090909',
   darkGray: '#2A2A2A',
   gray: '#8A8782',
@@ -37,8 +37,8 @@ export const COLORS = {
   white: '#FFFFFF',
   card: 'rgba(255,255,255,0.05)',
   textLight: '#E5E2E1',
-  premium: '#38BDF8',
-  premiumDark: '#0EA5E9',
+  premium: '#5AA242',
+  premiumDark: '#3E7A2C',
   free: '#8A8782',
   locked: '#2A2A2A',
 };

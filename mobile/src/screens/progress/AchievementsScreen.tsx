@@ -22,6 +22,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { formatNumberMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 
 const formatNum = (n: number) => formatNumberMK(n);
 
@@ -113,6 +114,7 @@ const AchievementsContent: React.FC = () => {
 
       {stats && level && (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+          <GymPhoto source={GYM_PHOTOS.hall} height={150} style={{ marginBottom: SPACING.md }} />
           {/* Level hero */}
           <View style={styles.levelCard}>
             <View style={styles.levelBadge}>

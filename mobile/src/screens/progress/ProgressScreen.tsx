@@ -108,7 +108,7 @@ const ProgressContent: React.FC = () => {
       backgroundGradientTo: 'transparent',
       backgroundGradientToOpacity: 0,
       decimalPlaces: 1,
-      color: (opacity = 1) => `rgba(56, 189, 248, ${opacity})`,
+      color: (opacity = 1) => `rgba(90, 162, 66, ${opacity})`,
       labelColor: () => colors.textMuted,
       propsForDots: { r: '4', strokeWidth: '2', stroke: colors.primary },
       propsForBackgroundLines: { stroke: colors.border },

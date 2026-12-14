@@ -20,6 +20,7 @@ import { hapticSelect } from '../../utils/haptics';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 import { toUserMessage } from '../../utils/errors';
 
 interface HistorySet {
@@ -223,11 +224,14 @@ const WorkoutHistoryContent: React.FC = () => {
           loading ? (
             <SkeletonCards count={7} height={64} />
           ) : (
+            <>
+            <GymPhoto source={GYM_PHOTOS.treadmills} height={180} />
             <EmptyState
               iconElement={<History size={30} color={colors.textMuted} />}
               title="Нема завршени тренинзи"
               description="Заврши тренинг и тука ќе се појави целата историја."
             />
+            </>
           )
         }
       />

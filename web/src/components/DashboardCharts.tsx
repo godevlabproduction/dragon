@@ -22,9 +22,9 @@ import { Card, StatTile, Spinner } from '../components/ui';
 import { Activity, CalendarDays } from 'lucide-react';
 import { useWorkoutTrend } from '../lib/analytics';
 
-const PRIMARY = '#0284c7';
-const GRID = '#e3e8ef';
-const AXIS = '#94a3b8';
+const PRIMARY = '#2f7d1f';
+const GRID = '#e2e7dd';
+const AXIS = '#929c8b';
 
 const ChartTooltip = ({ active, payload, label }: TooltipProps<number, string>) => {
   if (!active || !payload?.length) return null;

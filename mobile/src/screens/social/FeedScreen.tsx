@@ -18,6 +18,7 @@ import { useAuthContext } from '../../contexts/AuthContext';
 import { FONTS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 
 const FeedContent: React.FC = () => {
@@ -107,6 +108,7 @@ const FeedContent: React.FC = () => {
                   </TouchableOpacity>
                 </View>
               </View>
+              <GymPhoto source={GYM_PHOTOS.wall} height={160} style={{ marginBottom: 16 }} />
 
               {groups.length > 0 && (
                 <View style={styles.groupsRow}>

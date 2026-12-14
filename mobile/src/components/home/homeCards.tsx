@@ -18,10 +18,8 @@ import {
   TrendingUp,
   PieChart,
   Target,
-  Award,
 } from 'lucide-react-native';
 import { HomeCardKey } from './homeLayout';
-import { CoachCard } from './cards/CoachCard';
 import { WorkoutCard } from './cards/WorkoutCard';
 import { WeeklyGoalCard } from './cards/WeeklyGoalCard';
 import { CaloriesCard } from './cards/CaloriesCard';
@@ -42,7 +40,6 @@ export interface HomeCardMeta {
 }
 
 export const HOME_CARDS: Record<HomeCardKey, HomeCardMeta> = {
-  coach: { key: 'coach', label: 'Тренер', icon: Award, Component: CoachCard },
   workout: { key: 'workout', label: 'Денешен тренинг', icon: Dumbbell, Component: WorkoutCard },
   weeklygoal: { key: 'weeklygoal', label: 'Неделна цел', icon: Target, Component: WeeklyGoalCard },
   calories: { key: 'calories', label: 'Калории денес', icon: Flame, Component: CaloriesCard },

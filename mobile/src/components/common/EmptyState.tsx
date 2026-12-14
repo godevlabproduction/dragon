@@ -6,9 +6,9 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
-import { Inbox } from 'lucide-react-native';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
+import { BrandEmblem } from '../ui/BrandEmblem';
 import type { AppColors } from '../../theme/palettes';
 import Button from './Button';
 
@@ -42,9 +42,7 @@ const EmptyState: React.FC<EmptyStateProps> = ({
       ) : icon ? (
         <Text style={styles.icon}>{icon}</Text>
       ) : (
-        <View style={styles.iconElementWrapper}>
-          <Inbox size={34} color={colors.textMuted} />
-        </View>
+        <BrandEmblem size={96} style={{ marginBottom: SPACING.sm }} />
       )}
       <Text style={styles.title}>{title}</Text>
       {description && <Text style={styles.description}>{description}</Text>}

@@ -8,24 +8,24 @@
  */
 
 export const colors = {
-  // Brand · Dragon sky-blue
-  primary: '#0284C7',
-  primaryHover: '#0369A1',
-  primaryActive: '#075985',
-  primaryLight: '#38BDF8',
-  primarySoft: '#E0F2FE', // tinted backgrounds (active nav, badges)
-  primarySofter: '#F0F9FF',
+  // Brand · Dragon gym wall green
+  primary: '#2F7D1F',
+  primaryHover: '#286B1A',
+  primaryActive: '#1F5414',
+  primaryLight: '#5AA242',
+  primarySoft: '#E4F2DF', // tinted backgrounds (active nav, badges)
+  primarySofter: '#F3F9F1',
 
-  // Cool-biased neutrals
-  bg: '#F4F6FA', // app background
+  // Green-biased neutrals
+  bg: '#F4F6F2', // app background
   surface: '#FFFFFF', // cards, panels
-  surfaceAlt: '#F8FAFC', // subtle zebra / headers
-  border: '#E3E8EF',
-  borderStrong: '#CBD5E1',
+  surfaceAlt: '#F9FAF7', // subtle zebra / headers
+  border: '#E2E7DD',
+  borderStrong: '#C9D1C2',
 
-  text: '#0F172A', // primary text (slate-900)
-  textMuted: '#475569', // secondary (slate-600)
-  textSubtle: '#94A3B8', // tertiary / placeholders (slate-400)
+  text: '#151A12', // primary text
+  textMuted: '#4B5546', // secondary
+  textSubtle: '#929C8B', // tertiary / placeholders
   textInverse: '#FFFFFF',
 
   // Semantic
@@ -35,8 +35,8 @@ export const colors = {
   warningSoft: '#FEF3C7',
   danger: '#DC2626',
   dangerSoft: '#FEE2E2',
-  info: '#0284C7',
-  infoSoft: '#E0F2FE',
+  info: '#2F7D1F',
+  infoSoft: '#E4F2DF',
 } as const;
 
 export const spacing = {

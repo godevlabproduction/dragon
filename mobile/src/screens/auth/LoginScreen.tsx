@@ -17,6 +17,7 @@ import {
 import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AmbientBackground } from '../../components/ui/Glass';
+import { BrandEmblem } from '../../components/ui/BrandEmblem';
 import { ChevronLeft } from 'lucide-react-native';
 import { StackScreenProps } from '@react-navigation/stack';
 import { AuthStackParamList } from '../../navigation/types';
@@ -78,6 +79,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             <ChevronLeft size={24} color={colors.text} />
           </TouchableOpacity>
 
+          <BrandEmblem size={180} variant="logo" style={styles.logo} />
           <Text style={styles.title}>Најави се</Text>
           <Text style={styles.subtitle}>
             Внесете го вашиот email и ќе ви испратиме 6-цифрен код за најава.
@@ -133,6 +135,10 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
 };
 
 const makeStyles = (c: AppColors) => StyleSheet.create({
+  logo: {
+    alignSelf: 'center',
+    marginBottom: SPACING.md,
+  },
   safe: {
     flex: 1,
     backgroundColor: c.background,

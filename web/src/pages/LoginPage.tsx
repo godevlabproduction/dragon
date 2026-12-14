@@ -68,8 +68,7 @@ const LoginPage = () => {
     <div className="login">
       <div className="login__card">
         <div className="login__brand">
-          <span className="login__brand-mark">D</span>
-          <span className="login__brand-word">Dragon</span>
+          <img className="login__logo" src="/logo.png" alt="Dragon Health & Fitness" />
         </div>
 
         {step === 'email' ? (

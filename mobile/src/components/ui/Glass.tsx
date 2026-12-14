@@ -119,7 +119,7 @@ export const GlassSheet: React.FC<{ children?: ReactNode; style?: StyleProp<View
   const scrim = isDark
     ? canBlur
       ? 'rgba(14,18,25,0.35)'
-      : '#181C22'
+      : '#14170F'
     : canBlur
       ? 'rgba(255,255,255,0.55)'
       : '#FFFFFF';
@@ -149,7 +149,7 @@ export const AmbientBackground: React.FC = () => {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <LinearGradient
-        colors={isDark ? ['#0C1523', '#10151B', '#131313'] : ['#EEF2F8', '#E9EDF4', '#E4E9F1']}
+        colors={isDark ? ['#171D0C', '#10130B', '#0C0E08'] : ['#F3F5EE', '#EEF1E7', '#E8ECDF']}
         locations={[0, 0.45, 1]}
         style={StyleSheet.absoluteFill}
       />
@@ -169,17 +169,17 @@ const styles = StyleSheet.create({
   },
   lightCatchLight: {
     borderWidth: 1,
-    borderColor: 'rgba(15,25,45,0.10)',
-    borderTopColor: 'rgba(15,25,45,0.06)',
+    borderColor: 'rgba(24,30,12,0.10)',
+    borderTopColor: 'rgba(24,30,12,0.06)',
   },
   solidFallback: {
-    backgroundColor: 'rgba(24,28,34,0.92)',
+    backgroundColor: 'rgba(20,23,15,0.92)',
   },
   solidFallbackLight: {
     backgroundColor: 'rgba(255,255,255,0.92)',
   },
   innerTint: {
-    backgroundColor: 'rgba(14,18,24,0.22)',
+    backgroundColor: 'rgba(14,17,9,0.22)',
   },
   innerTintLight: {
     backgroundColor: 'rgba(255,255,255,0.28)',
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: 'rgba(15,25,45,0.10)',
-    borderTopColor: 'rgba(15,25,45,0.06)',
+    borderColor: 'rgba(24,30,12,0.10)',
+    borderTopColor: 'rgba(24,30,12,0.06)',
   },
 });

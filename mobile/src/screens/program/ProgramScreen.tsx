@@ -24,6 +24,7 @@ import { FONTS, SPACING, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK } from '../../ut
 import { formatKgMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 import type { RootStackParamList } from '../../navigation/types';
 import type { WorkoutDayWithWorkout, WorkoutExercise } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
@@ -241,6 +242,7 @@ const ProgramContent: React.FC = () => {
 
       {!selectedDay ? (
         <View style={styles.restCard}>
+          <GymPhoto source={GYM_PHOTOS.hall} height={180} style={styles.restPhoto} />
           <Text style={styles.restTitle}>Нема закажан тренинг</Text>
           <Text style={styles.restSubtitle}>Контактирајте го тренерот за да ажурира распоред.</Text>
           <Button
@@ -252,6 +254,7 @@ const ProgramContent: React.FC = () => {
         </View>
       ) : selectedDay.is_rest_day ? (
         <View style={styles.restCard}>
+          <GymPhoto source={GYM_PHOTOS.upstairs} height={180} style={styles.restPhoto} />
           <Text style={styles.restTitle}>Ден за одмор</Text>
           <Text style={styles.restSubtitle}>Искористете го денот за опоравување. Утре продолжуваме силно!</Text>
         </View>
@@ -507,6 +510,10 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   dayDotSelected: {
     backgroundColor: c.onPrimary,
+  },
+  restPhoto: {
+    borderRadius: 16,
+    marginBottom: SPACING.lg,
   },
   restCard: {
     padding: SPACING.lg,

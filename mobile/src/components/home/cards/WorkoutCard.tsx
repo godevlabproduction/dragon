@@ -29,8 +29,16 @@ import type { AppColors } from '../../../theme/palettes';
 // so labels/title stay light in BOTH themes · hence the fixed white values.
 const ON_SCRIM = 'rgba(255,255,255,0.75)';
 
-const HERO_FALLBACK_IMAGE =
-  'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=1200&auto=format&fit=crop';
+// One photo of the gym per weekday, so the card is not the same every day.
+const HERO_IMAGES = [
+  require('../../../../assets/brand/gore-siroka.jpg'),
+  require('../../../../assets/brand/logo-ogledalo-siroka.jpg'),
+  require('../../../../assets/brand/hero-mashini.jpg'),
+  require('../../../../assets/brand/sala.jpg'),
+  require('../../../../assets/brand/pateki.jpg'),
+  require('../../../../assets/brand/recepcija.jpg'),
+  require('../../../../assets/brand/logo-dzid-siroka.jpg'),
+];
 
 export const WorkoutCard: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -118,12 +126,12 @@ export const WorkoutCard: React.FC = () => {
         onPress={hasWorkout ? handleStart : handleStartFree}
       >
         <ImageBackground
-          source={{ uri: HERO_FALLBACK_IMAGE }}
+          source={HERO_IMAGES[new Date().getDay()]}
           style={styles.heroImage}
           imageStyle={styles.heroImageRadius}
         >
           <LinearGradient
-            colors={['rgba(9,12,18,0.05)', 'rgba(9,12,18,0.35)', 'rgba(9,12,18,0.88)']}
+            colors={['rgba(12,14,8,0.05)', 'rgba(12,14,8,0.50)', 'rgba(12,14,8,0.94)']}
             locations={[0, 0.55, 1]}
             style={StyleSheet.absoluteFill}
           />
@@ -226,7 +234,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   heroLabel: {
     fontSize: FONTS.sizes.sm,
     fontFamily: FONTS.bodyBold,
-    color: c.primary,
+    color: '#8CCB75',
     letterSpacing: 1,
     textTransform: 'uppercase',
     marginBottom: SPACING.xs,

@@ -14,8 +14,8 @@ export const GRADIENTS = {
   blueGray: ['#5D7A99', '#34495E'],
   softBlue: ['#E8EEF5', '#B8D4E8'],
 
-  // Premium sky-blue gradient
-  premium: ['#38BDF8', '#0EA5E9'],
+  // Premium green gradient
+  premium: ['#5AA242', '#3E7A2C'],
 } as const;
 
 // Gradient start/end points (for LinearGradient)

@@ -8,6 +8,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { MessageCircle, Flame } from 'lucide-react-native';
+import { BrandEmblem } from './BrandEmblem';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useGamification } from '../../hooks/useGamification';
 import { useUnreadMessagesTotal } from '../../hooks/useDm';
@@ -45,6 +46,7 @@ export const AppHeader: React.FC = () => {
 
   return (
     <View style={styles.row}>
+      <BrandEmblem size={44} style={styles.emblem} />
       <View style={styles.greeting}>
         <Text style={styles.greetingLabel}>Добредојде назад,</Text>
         <Text style={styles.greetingName} numberOfLines={1}>
@@ -119,6 +121,10 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     color: c.text,
     fontSize: 15,
     fontFamily: FONTS.heading,
+  },
+  emblem: {
+    marginLeft: -4,
+    marginRight: 8,
   },
   greeting: {
     flex: 1,

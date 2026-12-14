@@ -19,7 +19,7 @@ const chartConfig = {
   backgroundGradientFromOpacity: 0,
   backgroundGradientTo: 'transparent',
   backgroundGradientToOpacity: 0,
-  color: (opacity = 1) => `rgba(56, 189, 248, ${opacity})`,
+  color: (opacity = 1) => `rgba(90, 162, 66, ${opacity})`,
   strokeWidth: 2.5,
   decimalPlaces: 1,
 };

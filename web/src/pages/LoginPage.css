@@ -6,9 +6,7 @@
   justify-content: center;
   gap: var(--space-xl);
   padding: var(--space-xl);
-  background:
-    radial-gradient(1100px 500px at 50% -10%, var(--color-primary-softer), transparent 70%),
-    var(--color-bg);
+  background: linear-gradient(rgba(12, 14, 8, 0.45), rgba(12, 14, 8, 0.7)), url('/najava.jpg') center / cover;
 }
 
 .login__card {
@@ -26,26 +24,15 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-md);
-  margin-bottom: var(--space-2xl);
+  margin-bottom: var(--space-xl);
 }
-.login__brand-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-light));
-  color: #fff;
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: var(--fs-xl);
-}
-.login__brand-word {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: var(--fs-2xl);
-  letter-spacing: -0.01em;
+.login__logo {
+  width: 148px;
+  height: 148px;
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: #0c0e08; /* the logo is silver and glow, made for black */
+  object-fit: contain;
 }
 
 .login__head {
@@ -95,6 +82,6 @@
 }
 
 .login__foot {
-  color: var(--color-text-subtle);
   font-size: var(--fs-xs);
+  color: rgba(255, 255, 255, 0.8);
 }

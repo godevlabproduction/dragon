@@ -59,6 +59,7 @@ import HomeEditScreen from '../screens/home/HomeEditScreen';
 import ProgressPhotosScreen from '../screens/progress/ProgressPhotosScreen';
 import OnboardingGate from '../components/onboarding/OnboardingGate';
 import { useTheme } from '../theme/ThemeContext';
+import { BrandEmblem } from '../components/ui/BrandEmblem';
 import EmptyState from '../components/common/EmptyState';
 import { ShieldOff } from 'lucide-react-native';
 import CoachStoryScreen from '../screens/coach/CoachStoryScreen';
@@ -124,6 +125,7 @@ const AppNavigator: React.FC = () => {
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background }}>
+        <BrandEmblem size={140} style={{ marginBottom: 24 }} />
         <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );

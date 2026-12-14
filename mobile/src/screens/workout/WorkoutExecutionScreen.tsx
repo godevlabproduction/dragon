@@ -54,6 +54,7 @@ import { FONTS, SPACING, WORKOUT_REST_DEFAULT, WORKOUT_TIMER_INTERVAL, BORDER_RA
 import { hapticSelect, hapticSuccess } from '../../utils/haptics';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { GymPhoto, GYM_PHOTOS } from '../../components/ui/GymPhoto';
 import { AmbientBackground, GlassSheet } from '../../components/ui/Glass';
 import { usePrs } from '../../hooks/useExerciseHistory';
 import { PrRecord } from '../../types/database';
@@ -1528,6 +1529,7 @@ const WorkoutExecutionScreen: React.FC = () => {
       >
         <View style={styles.summaryOverlay}>
           <GlassSheet style={styles.summarySheet}>
+            <GymPhoto source={GYM_PHOTOS.machines} height={130} />
             <Text style={styles.summaryTitle}>Тренингот е зачуван</Text>
             <View style={styles.xpChip}>
               <Zap size={14} color={colors.primaryBright} />
