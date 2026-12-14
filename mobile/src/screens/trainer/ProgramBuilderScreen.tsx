@@ -17,6 +17,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import type { Program, DifficultyLevel } from '../../types/database';
+import { localDateString } from '../../utils/formatters';
 import { toUserMessage } from '../../utils/errors';
 
 const DIFFICULTY_OPTIONS: { value: DifficultyLevel; label: string }[] = [
@@ -73,8 +74,31 @@ const ProgramBuilderScreen: React.FC = () => {
   const performDelete = async (program: Program) => {
     setDeletingId(program.id);
     try {
+      // Deleting the program only detaches the clients' weeks (program_id →
+      // null), so they would keep training it. Remember them first, then clear
+      // this week and the ones ahead; past weeks stay as history.
+      const { data: openPlans, error: plansError } = await supabase
+        .from('weekly_plans')
+        .select('id')
+        .eq('program_id', program.id)
+        .gte('end_date', localDateString());
+      if (plansError) throw plansError;
+
       const { error: deleteError } = await supabase.from('programs').delete().eq('id', program.id);
       if (deleteError) throw deleteError;
+
+      if (openPlans?.length) {
+        const { error: clearError } = await supabase
+          .from('weekly_plans')
+          .delete()
+          .in('id', openPlans.map(p => p.id));
+        if (clearError) {
+          Alert.alert(
+            'Програмата е избришана',
+            'Кај некои клиенти остана во распоредот. Отстрани ја од нивниот профил.'
+          );
+        }
+      }
       setPrograms(prev => prev.filter(p => p.id !== program.id));
     } catch (err: any) {
       console.error('❌ Error deleting program:', err);

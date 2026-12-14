@@ -136,6 +136,8 @@ const MyProgramsContent: React.FC = () => {
           .from('weekly_plans')
           .select('program:programs(id, name)')
           .eq('user_id', user.id)
+          // Plans the client activated alone are listed under their own.
+          .or(`assigned_by.is.null,assigned_by.neq.${user.id}`)
           .eq('start_date', weekStartStr)
           .not('program_id', 'is', null)
           .order('created_at', { ascending: false }),
@@ -224,13 +226,16 @@ const MyProgramsContent: React.FC = () => {
       sunday.setDate(monday.getDate() + 6);
       const weekStartStr = isoDate(monday);
 
-      // Replace any existing plan for this week (self-owned or stale).
-      const { error: clearError } = await supabase
+      // Only a plan the client activated alone gets replaced · what the coach
+      // assigned stays. The old one goes last, so a failed activation leaves
+      // the week as it was.
+      const { data: previous, error: previousError } = await supabase
         .from('weekly_plans')
-        .delete()
+        .select('id')
         .eq('user_id', user.id)
-        .eq('start_date', weekStartStr);
-      if (clearError) throw clearError;
+        .eq('start_date', weekStartStr)
+        .eq('assigned_by', user.id);
+      if (previousError) throw previousError;
 
       const { data: newPlan, error: planError } = await supabase
         .from('weekly_plans')
@@ -248,7 +253,18 @@ const MyProgramsContent: React.FC = () => {
 
       const dayRows = buildWorkoutDayRows(workouts, newPlan.id);
       const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
-      if (daysError) throw daysError;
+      if (daysError) {
+        await supabase.from('weekly_plans').delete().eq('id', newPlan.id);
+        throw daysError;
+      }
+
+      if (previous?.length) {
+        const { error: clearError } = await supabase
+          .from('weekly_plans')
+          .delete()
+          .in('id', previous.map(p => p.id));
+        if (clearError) throw clearError;
+      }
 
       toast.success(`„${program.name}“ е активен за оваа недела.`);
     } catch (err: any) {
@@ -268,7 +284,7 @@ const MyProgramsContent: React.FC = () => {
       toast.error(
         deleteError.code === '23503'
           ? 'Планот е во употреба и не може да се избрише.'
-          : deleteError.message,
+          : toUserMessage(deleteError, 'Бришењето не успеа. Обиди се повторно.'),
       );
       return;
     }

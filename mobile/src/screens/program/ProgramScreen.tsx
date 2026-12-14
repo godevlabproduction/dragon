@@ -19,7 +19,7 @@ import { mk } from 'date-fns/locale';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
 import { Avatar, Button, useToast } from '../../components/common';
 import { useWeeklyPlan } from '../../hooks/useWeeklyPlan';
-import { supabase } from '../../services/supabase';
+import { swapWorkoutDays } from '../../services/workoutDays';
 import { FONTS, SPACING, DAYS_OF_WEEK_MK, DAYS_OF_WEEK_SHORT_MK } from '../../utils/constants';
 import { formatKgMK } from '../../utils/formatters';
 import { useTheme } from '../../theme/ThemeContext';
@@ -134,18 +134,7 @@ const ProgramContent: React.FC = () => {
 
     setMoving(true);
     try {
-      const [sourceRes, targetRes] = await Promise.all([
-        supabase
-          .from('workout_days')
-          .update({ workout_id: targetDay.workout_id ?? null, is_rest_day: targetDay.is_rest_day })
-          .eq('id', selectedDay.id),
-        supabase
-          .from('workout_days')
-          .update({ workout_id: selectedDay.workout_id ?? null, is_rest_day: selectedDay.is_rest_day })
-          .eq('id', targetDay.id),
-      ]);
-      if (sourceRes.error) throw sourceRes.error;
-      if (targetRes.error) throw targetRes.error;
+      await swapWorkoutDays(selectedDay, targetDay);
 
       setMoveModalOpen(false);
       setSelectedDayNumber(targetDayNumber);

@@ -31,6 +31,7 @@ import { MeasurementsCard } from '../../components/progress/MeasurementsCard';
 import { Button, Input, DatePill, EmptyState } from '../../components/common';
 import FoodListCard, { macroLine } from '../../components/nutrition/FoodListCard';
 import { supabase } from '../../services/supabase';
+import { swapWorkoutDays } from '../../services/workoutDays';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useMealPlanBuilder } from '../../hooks/useMealPlanBuilder';
 import { useProgressPhotos } from '../../hooks/useProgressPhotos';
@@ -125,10 +126,15 @@ function PlanCard({
   const handleSaveNote = async () => {
     setSavingNote(true);
     try {
-      const { error: updateError } = await supabase
-        .from('weekly_plans')
-        .update({ coach_notes: noteText })
-        .eq('id', plan.id);
+      // Each week of a program is its own row · write the note to this week and
+      // the ones ahead, or it would vanish for the client on Monday.
+      const update = supabase.from('weekly_plans').update({ coach_notes: noteText });
+      const { error: updateError } = plan.program_id
+        ? await update
+            .eq('user_id', plan.user_id)
+            .eq('program_id', plan.program_id)
+            .gte('start_date', plan.start_date)
+        : await update.eq('id', plan.id);
       if (updateError) throw updateError;
       onSaved();
     } catch (err: any) {
@@ -453,7 +459,6 @@ const TrainerClientDetailContent: React.FC = () => {
   /** Remove one specific program from the client's concurrently-assigned
    * plans, leaving any others untouched. */
   const handleRemoveProgram = (plan: WeeklyPlanRow) => {
-    if (!plan.program_id) return;
     Alert.alert(
       'Отстрани програма?',
       `„${plan.program?.name ?? 'Програма'}“ ќе биде отстранета од клиентот.`,
@@ -465,12 +470,11 @@ const TrainerClientDetailContent: React.FC = () => {
           onPress: async () => {
             setRemovingPlanId(plan.id);
             try {
-              const { error: deleteError } = await supabase
-                .from('weekly_plans')
-                .delete()
-                .eq('user_id', clientId)
-                .eq('program_id', plan.program_id as string)
-                .gte('start_date', weekStartStr);
+              // A plan whose program was deleted has no program_id left.
+              const removal = supabase.from('weekly_plans').delete().eq('user_id', clientId);
+              const { error: deleteError } = plan.program_id
+                ? await removal.eq('program_id', plan.program_id).gte('start_date', weekStartStr)
+                : await removal.eq('id', plan.id);
               if (deleteError) throw deleteError;
               await fetchData();
             } catch (err: any) {
@@ -502,18 +506,7 @@ const TrainerClientDetailContent: React.FC = () => {
 
     setMoving(true);
     try {
-      const [sourceRes, targetRes] = await Promise.all([
-        supabase
-          .from('workout_days')
-          .update({ workout_id: targetDay.workout_id ?? null, is_rest_day: targetDay.is_rest_day })
-          .eq('id', moveModalDay.id),
-        supabase
-          .from('workout_days')
-          .update({ workout_id: moveModalDay.workout_id ?? null, is_rest_day: moveModalDay.is_rest_day })
-          .eq('id', targetDay.id),
-      ]);
-      if (sourceRes.error) throw sourceRes.error;
-      if (targetRes.error) throw targetRes.error;
+      await swapWorkoutDays(moveModalDay, targetDay);
 
       setMoveModalDay(null);
       setMoveModalPlan(null);

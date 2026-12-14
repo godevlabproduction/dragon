@@ -3,7 +3,7 @@
  * Fetch current week's workout plan
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import { WeeklyPlanWithDays } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
@@ -23,6 +23,10 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the newest request may write · switching weeks quickly must not show
+  // one week's workouts under another week's dates.
+  const requestRef = useRef(0);
+
   useEffect(() => {
     if (user) {
       fetchWeeklyPlan();
@@ -32,6 +36,7 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
 
   const fetchWeeklyPlan = async () => {
     if (!user) return;
+    const request = ++requestRef.current;
 
     try {
       setLoading(true);
@@ -63,16 +68,18 @@ export const useWeeklyPlan = (weekOffset: number = 0) => {
         .eq('start_date', localDateString(weekStart))
         .order('created_at', { ascending: false });
 
+      if (request !== requestRef.current) return;
       if (fetchError) {
         throw fetchError;
       }
 
       setWeeklyPlans(data || []);
     } catch (err: any) {
+      if (request !== requestRef.current) return;
       console.error('❌ Error fetching weekly plan:', err);
       setError(toUserMessage(err));
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   };
 

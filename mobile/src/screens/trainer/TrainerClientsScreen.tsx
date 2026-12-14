@@ -42,7 +42,7 @@ const attentionDotColor = (isoDate: string | undefined, c: AppColors): string =>
   if (!isoDate) return c.error;
   const days = daysSince(isoDate);
   if (days <= 3) return c.success;
-  if (days <= 7) return c.warning;
+  if (days < 7) return c.warning;
   return c.error;
 };
 
@@ -68,37 +68,26 @@ const TrainerClientsContent: React.FC = () => {
 
       const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
-        .select('*')
+        // Only the newest finished workout per client. Reading all logs stops at
+        // 1000 rows and shows active clients as if they never trained.
+        .select('*, workout_logs(completed_at)')
         .eq('is_trainer', false)
-        .order('created_at', { ascending: false });
+        .not('workout_logs.completed_at', 'is', null)
+        .order('created_at', { ascending: false })
+        .order('completed_at', { referencedTable: 'workout_logs', ascending: false })
+        .limit(1, { referencedTable: 'workout_logs' });
 
       if (profilesError) throw profilesError;
 
       const clientList = profiles || [];
       setClients(clientList);
 
-      if (clientList.length > 0) {
-        const userIds = clientList.map(c => c.id);
-        const { data: logs, error: logsError } = await supabase
-          .from('workout_logs')
-          .select('user_id, completed_at')
-          .in('user_id', userIds)
-          .not('completed_at', 'is', null)
-          .order('completed_at', { ascending: false });
-
-        if (logsError) throw logsError;
-
-        const latestByUser: Record<string, string> = {};
-        (logs || []).forEach((log: { user_id: string; completed_at: string | null }) => {
-          if (!log.completed_at) return;
-          if (!latestByUser[log.user_id]) {
-            latestByUser[log.user_id] = log.completed_at;
-          }
-        });
-        setLastWorkoutByClient(latestByUser);
-      } else {
-        setLastWorkoutByClient({});
-      }
+      const latestByUser: Record<string, string> = {};
+      clientList.forEach((client: any) => {
+        const completedAt = client.workout_logs?.[0]?.completed_at;
+        if (completedAt) latestByUser[client.id] = completedAt;
+      });
+      setLastWorkoutByClient(latestByUser);
     } catch (err: any) {
       console.error('❌ Error fetching clients:', err);
       setError(toUserMessage(err));
@@ -123,7 +112,7 @@ const TrainerClientsContent: React.FC = () => {
 
     const needsAttention = (client: Profile): boolean => {
       const lastWorkout = lastWorkoutByClient[client.id];
-      return !lastWorkout || daysSince(lastWorkout) >= 4;
+      return !lastWorkout || daysSince(lastWorkout) >= 7;
     };
 
     return [...filtered].sort((a, b) => {

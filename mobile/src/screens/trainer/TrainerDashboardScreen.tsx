@@ -3,7 +3,7 @@
  *
  * Trainer-only "Преглед" screen: today's trained-clients count, unread
  * message total, weekly compliance, and an "needs attention" client list
- * (no completed workout in >=4 days, or none at all).
+ * (no completed workout in >=7 days, or none at all).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -26,7 +26,7 @@ import { toUserMessage } from '../../utils/errors';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
-const ATTENTION_DAYS_THRESHOLD = 4;
+const ATTENTION_DAYS_THRESHOLD = 7;
 const ATTENTION_LIST_CAP = 6;
 const LOG_LOOKBACK_DAYS = 30;
 

@@ -7,7 +7,7 @@
  * ProgramDetailScreen refetches on focus when the trainer backs out.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
@@ -42,7 +42,8 @@ const ExercisePickerScreen: React.FC = () => {
   const [group, setGroup] = useState('Сите');
   const [allExercises, setAllExercises] = useState<Exercise[]>([]);
   const [loading, setLoading] = useState(true);
-  const [existingCount, setExistingCount] = useState(0);
+  // Last used position · a ref, so quick taps each get their own number.
+  const lastOrderRef = useRef(0);
   const [addedIds, setAddedIds] = useState<string[]>([]);
   const [addingIds, setAddingIds] = useState<string[]>([]);
 
@@ -55,7 +56,7 @@ const ExercisePickerScreen: React.FC = () => {
     setLoading(true);
     Promise.all([
       supabase.from('exercises').select('*').order('name_mk'),
-      supabase.from('workout_exercises').select('exercise_id').eq('workout_id', workoutId),
+      supabase.from('workout_exercises').select('exercise_id, order_index').eq('workout_id', workoutId),
     ]).then(([exRes, weRes]) => {
       if (exRes.error) {
         toast.error('Неуспешно вчитување на вежбите. Обидете се повторно.');
@@ -63,7 +64,7 @@ const ExercisePickerScreen: React.FC = () => {
       setAllExercises((exRes.data as Exercise[]) || []);
       const existing = (weRes.data || []).map((r: any) => r.exercise_id as string);
       setAddedIds(existing);
-      setExistingCount(existing.length);
+      lastOrderRef.current = Math.max(0, ...(weRes.data || []).map((r: any) => r.order_index ?? 0));
       setLoading(false);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -86,14 +87,13 @@ const ExercisePickerScreen: React.FC = () => {
       const { error: insertError } = await supabase.from('workout_exercises').insert({
         workout_id: workoutId,
         exercise_id: exercise.id,
-        order_index: existingCount + 1,
+        order_index: ++lastOrderRef.current,
         sets: DEFAULT_SETS,
         reps: DEFAULT_REPS,
         rest_seconds: DEFAULT_REST_SECONDS,
       });
       if (insertError) throw insertError;
       setAddedIds(prev => [...prev, exercise.id]);
-      setExistingCount(prev => prev + 1);
     } catch (err: any) {
       console.error('❌ Error adding workout exercise:', err);
       toast.error(toUserMessage(err, 'Не успеа додавањето на вежбата.'));

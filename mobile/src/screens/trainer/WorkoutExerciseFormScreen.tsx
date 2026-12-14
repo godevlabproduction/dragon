@@ -38,12 +38,20 @@ const resizeSetRows = (
     (_, i) => existing[i] ?? { weightKg: '', reps: fallbackReps, restSeconds: fallbackRest }
   );
 
+/** '62,5' → 62.5 · empty → null · anything else → undefined. */
+const parseOptionalNumber = (text: string): number | null | undefined => {
+  const trimmed = text.trim().replace(',', '.');
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
+};
+
 const setDetailsFromRows = (rows: SetRowInput[]): SetDetail[] | null => {
   const details = rows.map((row, i) => ({
     set: i + 1,
-    weight_kg: row.weightKg.trim() ? Number(row.weightKg) : null,
+    weight_kg: parseOptionalNumber(row.weightKg) ?? null,
     reps: row.reps.trim() || null,
-    rest_seconds: row.restSeconds.trim() ? Number(row.restSeconds) : null,
+    rest_seconds: parseOptionalNumber(row.restSeconds) ?? null,
   }));
   const hasAnyValue = details.some(d => d.weight_kg !== null || d.reps !== null || d.rest_seconds !== null);
   return hasAnyValue ? details : null;
@@ -78,6 +86,20 @@ const WorkoutExerciseFormScreen: React.FC = () => {
     }
   };
 
+  // The client sees the per-set values, so sets that still carry the general
+  // value follow it; only sets the trainer set apart keep their own.
+  const handleRepsChange = (value: string) => {
+    setSetRows(prev => prev.map(row => (row.reps === reps ? { ...row, reps: value } : row)));
+    setReps(value);
+  };
+
+  const handleRestChange = (value: string) => {
+    setSetRows(prev =>
+      prev.map(row => (row.restSeconds === restSeconds ? { ...row, restSeconds: value } : row))
+    );
+    setRestSeconds(value);
+  };
+
   const updateSetRow = (index: number, field: keyof SetRowInput, value: string) => {
     setSetRows(prev => prev.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
   };
@@ -101,6 +123,20 @@ const WorkoutExerciseFormScreen: React.FC = () => {
       return;
     }
 
+    const rows = resizeSetRows(setsNumber, setRows, trimmedReps, restSeconds);
+    const invalidRow = rows.findIndex(row => {
+      const rest = parseOptionalNumber(row.restSeconds);
+      return (
+        parseOptionalNumber(row.weightKg) === undefined ||
+        rest === undefined ||
+        (rest !== null && !Number.isInteger(rest))
+      );
+    });
+    if (invalidRow !== -1) {
+      setFormError(`Проверете ги тежината и одморот за серија ${invalidRow + 1}.`);
+      return;
+    }
+
     setFormError(null);
     setSaving(true);
 
@@ -111,7 +147,7 @@ const WorkoutExerciseFormScreen: React.FC = () => {
           sets: setsNumber,
           reps: trimmedReps,
           rest_seconds: restNumber,
-          set_details: setDetailsFromRows(resizeSetRows(setsNumber, setRows, trimmedReps, restSeconds)),
+          set_details: setDetailsFromRows(rows),
         })
         .eq('id', workoutExercise.id);
 
@@ -144,8 +180,8 @@ const WorkoutExerciseFormScreen: React.FC = () => {
 
         <View style={styles.numberRow}>
           <Input label="Серии" value={sets} onChangeText={handleSetsCountChange} keyboardType="numeric" containerStyle={styles.numberInput} />
-          <Input label="Повторувања" value={reps} onChangeText={setReps} placeholder="пр. 8-10" containerStyle={styles.numberInput} />
-          <Input label="Одмор (сек.)" value={restSeconds} onChangeText={setRestSeconds} keyboardType="numeric" containerStyle={styles.numberInput} />
+          <Input label="Повторувања" value={reps} onChangeText={handleRepsChange} placeholder="пр. 8-10" containerStyle={styles.numberInput} />
+          <Input label="Одмор (сек.)" value={restSeconds} onChangeText={handleRestChange} keyboardType="numeric" containerStyle={styles.numberInput} />
         </View>
         <Text style={styles.repsHint}>Повторувања: пр. 8-10 или AMRAP</Text>
 
@@ -168,7 +204,7 @@ const WorkoutExerciseFormScreen: React.FC = () => {
                   placeholder="кг"
                   value={row.weightKg}
                   onChangeText={v => updateSetRow(i, 'weightKg', v)}
-                  keyboardType="numeric"
+                  keyboardType="decimal-pad"
                   containerStyle={styles.setDetailInput}
                 />
                 <Input
