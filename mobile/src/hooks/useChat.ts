@@ -231,9 +231,16 @@ export const useChat = (conversationId?: string) => {
         // by the live-subscription path below (new message while already
         // watching), so anything unread from before this open would
         // otherwise stay unread forever and keep the header badge stuck.
-        markAsRead(
-          rows.filter(m => m.recipient_id === user.id && !m.read_at).map(m => m.id)
-        ).catch(() => {});
+        // Covers the whole thread, not just the loaded page.
+        supabase
+          .from('messages')
+          .update({ read_at: new Date().toISOString() })
+          .eq('conversation_id', activeConv.id)
+          .eq('recipient_id', user.id)
+          .is('read_at', null)
+          .then(({ error: readError }) => {
+            if (readError) console.error('❌ Error marking messages read:', readError);
+          });
 
         activeConvIdRef.current = activeConv.id;
         subscribeChannel(activeConv.id);

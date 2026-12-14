@@ -256,6 +256,7 @@ const TrainerClientDetailContent: React.FC = () => {
   const [startingChat, setStartingChat] = useState(false);
 
   const [nutritionEntries, setNutritionEntries] = useState<NutritionEntry[]>([]);
+  const nutritionDaysRef = useRef<ScrollView>(null);
   const [selectedNutritionDate, setSelectedNutritionDate] = useState<string>(() => localDateString());
   const nutritionDefaultSetRef = useRef(false);
 
@@ -830,9 +831,12 @@ const TrainerClientDetailContent: React.FC = () => {
         </View>
 
         <ScrollView
+          ref={nutritionDaysRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.nutritionDayRow}
+          // Today is the last day and starts selected · bring it into view.
+          onContentSizeChange={() => nutritionDaysRef.current?.scrollToEnd({ animated: false })}
         >
           {last7Dates.map(date => {
             const dateStr = localDateString(date);
