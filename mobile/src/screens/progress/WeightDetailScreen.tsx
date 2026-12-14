@@ -16,7 +16,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  KeyboardAvoidingView,
   Platform,
   Dimensions,
 } from 'react-native';
@@ -25,7 +24,7 @@ import { useNavigation } from '@react-navigation/native';
 import { LineChart } from 'react-native-chart-kit';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { ChevronLeft, Settings, Pencil, Trash2, Target } from 'lucide-react-native';
-import { parseISO, format, subMonths } from 'date-fns';
+import { parseISO, format, subDays, subMonths } from 'date-fns';
 import { mk } from 'date-fns/locale';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useProgress } from '../../hooks/useProgress';
@@ -53,11 +52,12 @@ const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
   { key: 'ALL', label: 'СЀ' },
 ];
 
-/** Simple moving average, window clamped to however many points precede it. */
-const rollingAverage = (values: number[], window: number): number[] =>
-  values.map((_, i) => {
-    const slice = values.slice(Math.max(0, i - window + 1), i + 1);
-    return slice.reduce((sum, v) => sum + v, 0) / slice.length;
+/** Average of the weigh-ins in the last `days` calendar days · entries oldest-first. */
+const rollingAverage = (entries: ProgressEntry[], days: number): number[] =>
+  entries.map((entry, i) => {
+    const from = format(subDays(parseISO(entry.date), days - 1), 'yyyy-MM-dd');
+    const slice = entries.slice(0, i + 1).filter((e) => e.date >= from);
+    return slice.reduce((sum, e) => sum + e.weight_kg, 0) / slice.length;
   });
 
 const WeightDetailContent: React.FC = () => {
@@ -65,7 +65,7 @@ const WeightDetailContent: React.FC = () => {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { user, profile, refreshProfile } = useAuthContext();
-  const { entries, loading, error, addEntry, deleteEntry, refetch } = useProgress();
+  const { entries, loading, error, addEntry, updateEntry, deleteEntry, refetch } = useProgress();
   const toast = useToast();
 
   const [tab, setTab] = useState<Tab>('weight');
@@ -82,7 +82,7 @@ const WeightDetailContent: React.FC = () => {
 
   const chartEntries = useMemo(() => [...rangeEntries].reverse(), [rangeEntries]); // oldest-first
   const chartWeights = useMemo(() => chartEntries.map(e => e.weight_kg), [chartEntries]);
-  const chartAverage = useMemo(() => rollingAverage(chartWeights, 7), [chartWeights]);
+  const chartAverage = useMemo(() => rollingAverage(chartEntries, 7), [chartEntries]);
   // Thin the x-axis labels to ~6 evenly-spaced dates (always including the
   // last point) so they stay readable regardless of how many entries are
   // in the selected range.
@@ -208,7 +208,13 @@ const WeightDetailContent: React.FC = () => {
     }
     setEntryFormError(null);
     setSavingEntry(true);
-    const result = await addEntry(weightNumber, notesInput.trim() || undefined, entryDate);
+    const result = editingEntry
+      ? await updateEntry(editingEntry.id, {
+          weight_kg: weightNumber,
+          notes: notesInput.trim() || null,
+          date: entryDate,
+        })
+      : await addEntry(weightNumber, notesInput.trim() || undefined, entryDate);
     setSavingEntry(false);
     if (result.success) {
       setEntryModalVisible(false);
@@ -365,7 +371,7 @@ const WeightDetailContent: React.FC = () => {
                   style={styles.chart}
                 />
                 <Text style={styles.chartLegend}>
-                  Светла линија: дневни мерења · Темна линија: 7-дневен просек
+                  Сива линија: дневни мерења · Сина линија: 7-дневен просек
                 </Text>
               </>
             ) : (
@@ -438,10 +444,7 @@ const WeightDetailContent: React.FC = () => {
         transparent
         onRequestClose={() => setEntryModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
+        <View style={styles.modalOverlay}>
           <GlassSheet style={styles.modalContent}>
             <Text style={styles.modalTitle}>
               {editingEntry ? 'Измени мерење' : 'Додади мерење'}
@@ -513,7 +516,7 @@ const WeightDetailContent: React.FC = () => {
               style={styles.cancelButton}
             />
           </GlassSheet>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Goal weight modal */}
@@ -523,10 +526,7 @@ const WeightDetailContent: React.FC = () => {
         transparent
         onRequestClose={() => setGoalModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
+        <View style={styles.modalOverlay}>
           <GlassSheet style={styles.modalContent}>
             <Text style={styles.modalTitle}>Цел-тежина</Text>
             <Input
@@ -551,7 +551,7 @@ const WeightDetailContent: React.FC = () => {
               style={styles.cancelButton}
             />
           </GlassSheet>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       <ConfirmSheet

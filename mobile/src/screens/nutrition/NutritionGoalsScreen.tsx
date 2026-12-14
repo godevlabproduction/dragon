@@ -11,6 +11,7 @@ import { supabase } from '../../services/supabase';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { Button, Input, ErrorMessage, useToast } from '../../components/common';
 import { FONTS } from '../../utils/constants';
+import { toUserMessage } from '../../utils/errors';
 import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
@@ -39,9 +40,9 @@ const NutritionGoalsScreen: React.FC = () => {
 
   const parseGoalValue = (value: string): number | null | undefined => {
     if (!value.trim()) return null;
-    const n = Number(value);
+    const n = Number(value.trim().replace(',', '.'));
     if (!Number.isFinite(n) || n < 0) return undefined;
-    return n;
+    return Math.round(n); // the goals are stored as whole numbers
   };
 
   const handleSaveGoals = async () => {
@@ -78,7 +79,7 @@ const NutritionGoalsScreen: React.FC = () => {
       navigation.goBack();
     } catch (err) {
       console.error('❌ Error saving nutrition goals:', err);
-      setGoalsError('Неуспешно зачувување. Проверете ја интернет врската.');
+      setGoalsError(toUserMessage(err, 'Неуспешно зачувување. Обидете се повторно.'));
     } finally {
       setGoalsSaving(false);
     }

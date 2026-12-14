@@ -7,6 +7,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Droplet } from 'lucide-react-native';
+import { useToast } from '../../common';
 import { useHydration } from '../../../hooks/useHydration';
 import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { FONTS, BORDER_RADIUS, SPACING, HYDRATION_GOAL_ML } from '../../../utils/constants';
@@ -15,11 +16,19 @@ import type { AppColors } from '../../../theme/palettes';
 
 export const HydrationCard: React.FC = () => {
   const { totalMl, loading, addWater, undoLast, refetch } = useHydration();
+  const toast = useToast();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   // Water logged elsewhere (Nutrition tab) must show up when Home refocuses.
   useFocusRefetch(refetch, 5_000);
+
+  const change = async (action: typeof undoLast) => {
+    const result = await action();
+    if (!result.success && !result.ignored) {
+      toast.error(result.error ?? 'Не успеа да се зачува.');
+    }
+  };
 
   const current = (totalMl / 1000).toFixed(1).replace('.', ',');
   const goal = (HYDRATION_GOAL_ML / 1000).toFixed(1).replace('.', ',');
@@ -36,7 +45,7 @@ export const HydrationCard: React.FC = () => {
         adjustsFontSizeToFit
         minimumFontScale={0.65}
       >
-        {loading ? '--' : liters}
+        {loading && totalMl === 0 ? '--' : liters}
       </Text>
       <Text style={styles.caption}>Хидратација</Text>
 
@@ -44,14 +53,14 @@ export const HydrationCard: React.FC = () => {
         <TouchableOpacity
           style={styles.addButton}
           activeOpacity={0.85}
-          onPress={() => addWater(250)}
+          onPress={() => change(() => addWater(250))}
         >
           <Text style={styles.addText}>+250мл</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.undoButton}
           activeOpacity={0.85}
-          onPress={() => undoLast()}
+          onPress={() => change(undoLast)}
         >
           <Text style={styles.undoText}>Врати</Text>
         </TouchableOpacity>

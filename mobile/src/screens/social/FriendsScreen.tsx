@@ -46,7 +46,8 @@ const FriendsContent: React.FC = () => {
   } = useFriends();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PublicProfile[]>([]);
-  const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
+  // Only the answer to the latest text may show up in the list.
+  const searchRef = React.useRef(0);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const toast = useToast();
@@ -55,8 +56,10 @@ const FriendsContent: React.FC = () => {
 
   const handleSearch = async (q: string) => {
     setQuery(q);
+    const search = ++searchRef.current;
     if (q.trim().length >= 2) {
-      setResults(await searchUsers(q));
+      const found = await searchUsers(q);
+      if (search === searchRef.current) setResults(found);
     } else {
       setResults([]);
     }
@@ -65,9 +68,8 @@ const FriendsContent: React.FC = () => {
   const handleSendRequest = React.useCallback(
     async (userId: string) => {
       const result = await sendRequest(userId);
-      if (result.success) {
-        setRequestedIds(prev => new Set(prev).add(userId));
-      } else {
+      // On success the refreshed list of sent requests marks the user itself.
+      if (!result.success) {
         toast.error(result.error || 'Барањето не е испратено.');
       }
     },
@@ -105,7 +107,7 @@ const FriendsContent: React.FC = () => {
     ({ item }: { item: PublicProfile }) => {
       const isSearch = query.trim().length >= 2;
       const isFriend = friendIds.has(item.id);
-      const isPending = pendingIds.has(item.id) || requestedIds.has(item.id);
+      const isPending = pendingIds.has(item.id);
       return (
         <TouchableOpacity
           style={styles.row}
@@ -156,7 +158,7 @@ const FriendsContent: React.FC = () => {
         </TouchableOpacity>
       );
     },
-    [query, friendIds, pendingIds, requestedIds, navigation, styles, colors, handleSendRequest]
+    [query, friendIds, pendingIds, navigation, styles, colors, handleSendRequest]
   );
 
   const renderFriends = () => (

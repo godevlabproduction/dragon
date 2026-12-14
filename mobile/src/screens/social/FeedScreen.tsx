@@ -25,12 +25,14 @@ const FeedContent: React.FC = () => {
   const { user, profile } = useAuthContext();
   const { posts, loading, error, refetch, toggleLike, deletePost } = useFeed();
   const { groups } = useGroups();
-  const { unreadCount } = useNotifications();
+  const { unreadCount, refetch: refetchNotifications } = useNotifications();
   const [refreshing, setRefreshing] = useState(false);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   useFocusRefetch(refetch);
+  // Coming back from the notifications screen must clear the badge.
+  useFocusRefetch(refetchNotifications, 0);
 
   const onRefresh = async () => {
     setRefreshing(true);

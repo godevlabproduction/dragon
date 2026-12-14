@@ -56,6 +56,7 @@ const ExerciseFormScreen: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false);
+  const [usedInWorkouts, setUsedInWorkouts] = useState(0);
 
   const toggleMuscleGroup = (group: string) => {
     setMuscleGroups(prev =>
@@ -117,7 +118,12 @@ const ExerciseFormScreen: React.FC = () => {
     setFormError(null);
     setSaving(true);
 
+    // The app plays the male/female clip before video_url · a new or removed
+    // video has to take their place, or clients keep seeing the old one.
+    const videoChanged = videoUrl.trim() !== (exercise?.video_url ?? '');
+
     const payload = {
+      ...(videoChanged ? { video_url_male: null, video_url_female: null } : {}),
       name_mk: trimmedNameMk,
       name_en: trimmedNameEn,
       description_mk: description.trim() || null,
@@ -149,6 +155,24 @@ const ExerciseFormScreen: React.FC = () => {
     }
   };
 
+  // Deleting an exercise also removes it from every workout that uses it, so
+  // the trainer has to see how many before confirming.
+  const requestDelete = async () => {
+    if (!exercise) return;
+    setDeleting(true);
+    const { data, error } = await supabase
+      .from('workout_exercises')
+      .select('workout_id')
+      .eq('exercise_id', exercise.id);
+    setDeleting(false);
+    if (error) {
+      setFormError(toUserMessage(error));
+      return;
+    }
+    setUsedInWorkouts(new Set((data ?? []).map((row) => row.workout_id)).size);
+    setConfirmDeleteVisible(true);
+  };
+
   const performDelete = async () => {
     if (!exercise) return;
 
@@ -161,7 +185,7 @@ const ExerciseFormScreen: React.FC = () => {
     } catch (err: any) {
       console.error('❌ Error deleting exercise:', err);
       const message = err?.code === '23503'
-        ? 'Вежбата се користи во тренинг и не може да се избрише.'
+        ? 'Клиент веќе ја има завршено оваа вежба, па не може да се избрише.'
         : toUserMessage(err, 'Неуспешно бришење на вежбата.');
       setFormError(message);
     } finally {
@@ -302,7 +326,7 @@ const ExerciseFormScreen: React.FC = () => {
         {isEditMode && (
           <Button
             title="Избриши вежба"
-            onPress={() => setConfirmDeleteVisible(true)}
+            onPress={requestDelete}
             variant="danger"
             fullWidth
             loading={deleting}
@@ -312,13 +336,17 @@ const ExerciseFormScreen: React.FC = () => {
       </ScrollView>
 
       <View style={styles.footer}>
-        <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} />
+        <Button title="Зачувај" onPress={handleSave} variant="primary" fullWidth loading={saving} disabled={uploadingVideo || uploadingThumb} />
       </View>
 
       <ConfirmSheet
         visible={confirmDeleteVisible}
         title="Избриши вежба?"
-        message="Оваа акција не може да се врати. Ако вежбата се користи во тренинг, бришењето може да не успее."
+        message={
+          usedInWorkouts > 0
+            ? `Вежбата е дел од ${usedInWorkouts} ${usedInWorkouts === 1 ? 'тренинг' : 'тренинзи'} и ќе се избрише и од таму. Оваа акција не може да се врати.`
+            : 'Оваа акција не може да се врати.'
+        }
         busy={deleting}
         onCancel={() => setConfirmDeleteVisible(false)}
         onConfirm={() => {

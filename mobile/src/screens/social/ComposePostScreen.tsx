@@ -18,6 +18,7 @@ import {
   View,
   Text,
   TextInput,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   KeyboardAvoidingView,
@@ -164,7 +165,7 @@ const ComposePostScreen: React.FC = () => {
             <View style={styles.backButton} />
           </View>
 
-          <View style={styles.body}>
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled">
             <TextInput
               style={styles.input}
               placeholder="Напишете нешто..."
@@ -197,7 +198,7 @@ const ComposePostScreen: React.FC = () => {
                     }}
                     hitSlop={8}
                   >
-                    <X size={16} color={colors.text} />
+                    <X size={16} color="#FFFFFF" />
                   </TouchableOpacity>
                 </View>
 
@@ -228,7 +229,7 @@ const ComposePostScreen: React.FC = () => {
             )}
 
             {error && <Text style={styles.error}>{error}</Text>}
-          </View>
+          </ScrollView>
 
           <View style={styles.footer}>
             <TouchableOpacity

@@ -11,6 +11,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { ChevronLeft, Camera } from 'lucide-react-native';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';
+import { uploadToBucket } from '../../services/storageUpload';
 import { Button, Input, ErrorMessage, SelectChip, useToast } from '../../components/common';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
@@ -87,17 +88,10 @@ const PersonalDataScreen: React.FC = () => {
       const asset = result.assets[0];
       const storagePath = `${user.id}/avatar.jpg`;
 
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-
-      const { error: uploadError } = await supabase.storage
-        .from(AVATARS_BUCKET)
-        .upload(storagePath, blob, {
-          contentType: asset.mimeType || 'image/jpeg',
-          upsert: true,
-        });
-
-      if (uploadError) throw uploadError;
+      await uploadToBucket(AVATARS_BUCKET, storagePath, asset.uri, {
+        contentType: asset.mimeType || 'image/jpeg',
+        upsert: true,
+      });
 
       const { data: publicUrlData } = supabase.storage
         .from(AVATARS_BUCKET)

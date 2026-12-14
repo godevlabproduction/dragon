@@ -10,6 +10,7 @@ import { supabase } from '../services/supabase';
 import { BodyMeasurement } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { toUserMessage } from '../utils/errors';
 
 export const MEASUREMENT_FIELDS = [
   { key: 'chest_cm', label: 'Гради' },
@@ -49,7 +50,7 @@ export const useMeasurements = (userId?: string) => {
       { onConflict: 'user_id,date' }
     );
     if (!error) await refetch();
-    return { success: !error, error: error?.message, code: error?.code };
+    return { success: !error, error: error ? toUserMessage(error) : undefined, code: error?.code };
   };
 
   const latest = entries.length ? entries[entries.length - 1] : null;

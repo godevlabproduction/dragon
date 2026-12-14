@@ -83,7 +83,7 @@ export const useFriends = () => {
       console.error('❌ Error sending friend request:', insertError);
       const message = insertError.code === '23505'
         ? 'Веќе постои барање со овој корисник.'
-        : insertError.message;
+        : toUserMessage(insertError);
       return { success: false, error: message };
     }
     await fetchFriendships();
@@ -97,7 +97,7 @@ export const useFriends = () => {
       .eq('id', friendshipId);
     if (updateError) {
       console.error('❌ Error accepting request:', updateError);
-      return { success: false, error: updateError.message };
+      return { success: false, error: toUserMessage(updateError) };
     }
     await fetchFriendships();
     return { success: true };
@@ -111,7 +111,7 @@ export const useFriends = () => {
       .eq('id', friendshipId);
     if (deleteError) {
       console.error('❌ Error removing friendship:', deleteError);
-      return { success: false, error: deleteError.message };
+      return { success: false, error: toUserMessage(deleteError) };
     }
     await fetchFriendships();
     return { success: true };

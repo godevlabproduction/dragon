@@ -82,6 +82,30 @@ export const useProgress = () => {
     }
   };
 
+  const updateProgressEntry = async (
+    id: string,
+    changes: { weight_kg: number; notes: string | null; date: string }
+  ) => {
+    if (!user) return { success: false, error: 'Not authenticated' };
+    try {
+      const { error: updateError } = await supabase
+        .from('progress_entries')
+        .update(changes)
+        .eq('id', id)
+        .eq('user_id', user.id);
+      if (updateError) throw updateError;
+      await fetchProgressEntries();
+      return { success: true };
+    } catch (err: any) {
+      console.error('❌ Error updating progress entry:', err);
+      return {
+        success: false,
+        error:
+          err?.code === '23505' ? 'За тој ден веќе има внесено мерење.' : toUserMessage(err),
+      };
+    }
+  };
+
   const deleteProgressEntry = async (id: string) => {
     if (!user) return { success: false, error: 'Not authenticated' };
     try {
@@ -105,6 +129,7 @@ export const useProgress = () => {
     loading,
     error,
     addEntry: addProgressEntry,
+    updateEntry: updateProgressEntry,
     deleteEntry: deleteProgressEntry,
     refetch: fetchProgressEntries,
   };

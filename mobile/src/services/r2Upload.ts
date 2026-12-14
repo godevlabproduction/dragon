@@ -18,9 +18,14 @@ export async function uploadExerciseMedia(
   const contentType = opts?.contentType || (kind === 'video' ? 'video/mp4' : 'image/jpeg');
   console.log('📤 [r2Upload] START', { kind, filename, contentType, uri: uri?.slice(0, 60) });
   try {
+    // The edge function signs the upload for exactly this type and size.
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists || !info.size) {
+      return { success: false, error: 'Датотеката не може да се прочита.' };
+    }
     console.log('📤 [r2Upload] invoking edge fn r2-sign-upload…');
     const { data, error } = await supabase.functions.invoke('r2-sign-upload', {
-      body: { filename, kind },
+      body: { filename, kind, contentType, size: info.size },
     });
     console.log('📤 [r2Upload] edge fn resp', {
       error: error?.message,

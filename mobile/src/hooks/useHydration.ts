@@ -3,12 +3,19 @@
  * Track today's water intake (water_intake)
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../services/supabase';
 import { WaterIntake } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
 import { toUserMessage } from '../utils/errors';
+
+interface HydrationResult {
+  success: boolean;
+  error?: string;
+  /** The tap was skipped (nothing to undo, or another change is running). */
+  ignored?: boolean;
+}
 
 export const useHydration = () => {
   const { user } = useAuthContext();
@@ -52,8 +59,13 @@ export const useHydration = () => {
     }
   }, [user, fetchWaterIntake]);
 
-  const addWater = async (amountMl: number = 250) => {
+  // One change at a time · a second quick tap would act on the old list.
+  const busyRef = useRef(false);
+
+  const addWater = async (amountMl: number = 250): Promise<HydrationResult> => {
     if (!user) return { success: false, error: 'Not authenticated' };
+    if (busyRef.current) return { success: false, ignored: true };
+    busyRef.current = true;
 
     try {
       const today = localDateString();
@@ -71,15 +83,18 @@ export const useHydration = () => {
     } catch (err: any) {
       console.error('❌ Error adding water intake:', err);
       return { success: false, error: toUserMessage(err) };
+    } finally {
+      busyRef.current = false;
     }
   };
 
-  const undoLast = async () => {
+  const undoLast = async (): Promise<HydrationResult> => {
     if (!user) return { success: false, error: 'Not authenticated' };
 
-    if (entries.length === 0) {
-      return { success: false, error: 'No entries to undo' };
+    if (busyRef.current || entries.length === 0) {
+      return { success: false, ignored: true };
     }
+    busyRef.current = true;
 
     try {
       const lastEntry = entries[entries.length - 1];
@@ -97,6 +112,8 @@ export const useHydration = () => {
     } catch (err: any) {
       console.error('❌ Error undoing water intake:', err);
       return { success: false, error: toUserMessage(err) };
+    } finally {
+      busyRef.current = false;
     }
   };
 

@@ -5,7 +5,7 @@
  * needs touching the numbers that actually changed.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -23,14 +23,19 @@ const AddMeasurementsScreen: React.FC = () => {
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const { latest, addMeasurement } = useMeasurements();
 
-  const [inputs, setInputs] = useState<Partial<Record<MeasurementKey, string>>>(() => {
+  const [inputs, setInputs] = useState<Partial<Record<MeasurementKey, string>>>({});
+
+  // The last measurement arrives after the first render · fill only the fields
+  // the user hasn't touched meanwhile.
+  useEffect(() => {
+    if (!latest) return;
     const prefilled: Partial<Record<MeasurementKey, string>> = {};
     MEASUREMENT_FIELDS.forEach((f) => {
       const v = latest ? (latest[f.key] as number | null) : null;
       if (v != null) prefilled[f.key] = String(v).replace('.', ',');
     });
-    return prefilled;
-  });
+    setInputs((prev) => ({ ...prefilled, ...prev }));
+  }, [latest]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -42,9 +47,11 @@ const AddMeasurementsScreen: React.FC = () => {
       // users type '92,5' · normalize the decimal comma to a dot before Number()
       const normalized = raw.trim().replace(',', '.');
       const num = Number(normalized);
-      if (Number.isFinite(num) && num > 0) {
-        values[field.key] = num;
+      if (!Number.isFinite(num) || num <= 0) {
+        setFormError(`Проверете ја вредноста за „${field.label}“.`);
+        return;
       }
+      values[field.key] = num;
     }
     if (Object.keys(values).length === 0) {
       setFormError('Внесете барем едно мерење.');

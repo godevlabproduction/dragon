@@ -19,6 +19,7 @@ import { Plus } from 'lucide-react-native';
 import { ScreenContainer, SearchBar, ScreenErrorBoundary } from '../../components/ui';
 import { Skeleton, EmptyState } from '../../components/common';
 import { RecipeCard } from '../../components/nutrition/RecipeCard';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { useMealTemplates } from '../../hooks/useMealTemplates';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
@@ -69,6 +70,9 @@ const FoodContent: React.FC = () => {
     [templates, user?.id]
   );
 
+  // A recipe added, edited or deleted on its own screen must show on return.
+  useFocusRefetch(refetch, 0);
+
   const activeList = segment === 'mine' ? mine : library;
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,7 +115,7 @@ const FoodContent: React.FC = () => {
     [navigation, segment]
   );
 
-  if (loading) {
+  if (loading && templates.length === 0) {
     return (
       <ScreenContainer withHeader>
         {/* This branch keeps ScreenContainer's default scrollable=true, which

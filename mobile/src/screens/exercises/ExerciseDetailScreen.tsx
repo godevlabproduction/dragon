@@ -264,7 +264,7 @@ const ExerciseDetailScreen: React.FC = () => {
               accessibilityRole="button"
               accessibilityLabel="Назад"
             >
-              <ChevronLeft color={colors.text} size={24} />
+              <ChevronLeft color="#FFFFFF" size={24} />
             </TouchableOpacity>
 
           </View>

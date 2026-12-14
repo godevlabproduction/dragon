@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../services/supabase';
+import { uploadToBucket } from '../services/storageUpload';
 import { ProgressPhoto, PhotoType } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
@@ -90,14 +91,9 @@ export const useProgressPhotos = (userId?: string) => {
       const today = localDateString();
       const storagePath = `${user.id}/${Date.now()}.jpg`;
 
-      const response = await fetch(asset.uri);
-      const blob = await response.blob();
-
-      const { error: uploadError } = await supabase.storage
-        .from(PHOTOS_BUCKET)
-        .upload(storagePath, blob, { contentType: asset.mimeType || 'image/jpeg' });
-
-      if (uploadError) throw uploadError;
+      await uploadToBucket(PHOTOS_BUCKET, storagePath, asset.uri, {
+        contentType: asset.mimeType || 'image/jpeg',
+      });
 
       // progress-photos is a PRIVATE bucket · getPublicUrl() would silently
       // store a dead link (Supabase's /object/public/ route 404s for

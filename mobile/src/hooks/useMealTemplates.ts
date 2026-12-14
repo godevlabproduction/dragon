@@ -32,7 +32,7 @@ export const useMealTemplates = () => {
   const refetch = useCallback(async () => {
     setLoading(true);
     const { data } = await supabase.from('meal_templates').select('*').order('name');
-    setTemplates((data as MealTemplate[]) ?? []);
+    if (data) setTemplates(data as MealTemplate[]);
     setLoading(false);
   }, []);
 
