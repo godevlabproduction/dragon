@@ -66,9 +66,11 @@ export const useExerciseHistory = (exerciseId: string, userId?: string) => {
 export const usePrs = (userId?: string) => {
   const [prs, setPrs] = useState<PrRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   const refetch = useCallback(async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const { data, error } = await supabase.rpc('get_prs', { p_user_id: userId ?? null });
       if (error) throw error;
@@ -84,6 +86,7 @@ export const usePrs = (userId?: string) => {
       setPrs(mapped);
     } catch (err) {
       console.error('❌ Error fetching PRs:', err);
+      setFailed(true);
       setPrs([]);
     } finally {
       setLoading(false);
@@ -94,5 +97,5 @@ export const usePrs = (userId?: string) => {
     refetch();
   }, [refetch]);
 
-  return { prs, loading, refetch };
+  return { prs, loading, failed, refetch };
 };

@@ -3,12 +3,13 @@
  * Track manual meal log entries (nutrition_entries)
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import * as Crypto from 'expo-crypto';
 import { supabase } from '../services/supabase';
 import { NutritionEntry } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
-import { isOnline, queueOfflineAction } from '../services/offline';
+import { isOnline, queueOfflineAction, getPendingActions } from '../services/offline';
 import { toUserMessage } from '../utils/errors';
 
 export interface NutritionMutationResult {
@@ -31,6 +32,23 @@ export const useNutrition = (date?: string) => {
 
   const targetDate = date ?? localDateString();
 
+  // Only the newest request may write to the screen: flipping through days
+  // quickly must not let a slow answer for another day land on this one.
+  const requestRef = useRef(0);
+  // Server rows currently shown and the day they belong to.
+  const loadedRef = useRef<{ date: string; rows: NutritionEntry[] } | null>(null);
+
+  /** Meals for this day that are saved on the phone and still waiting to be sent. */
+  const loadQueued = async (userId: string): Promise<NutritionEntry[]> =>
+    (await getPendingActions('meal_log', userId))
+      .filter((a) => a.payload.eaten_at === targetDate)
+      .map((a) => ({
+        created_at: new Date(a.timestamp).toISOString(),
+        meal_plan_item_id: null,
+        ...a.payload,
+        id: `offline_${a.payload.id ?? a.id}`,
+      }));
+
   // Single place that keeps entries + calorie/macro totals in sync.
   const applyEntries = (list: NutritionEntry[]) => {
     setEntries(list);
@@ -50,6 +68,7 @@ export const useNutrition = (date?: string) => {
   // Memoized so focus-refetch consumers (home cards) get a stable callback.
   const fetchNutritionEntries = useCallback(async () => {
     if (!user) return;
+    const request = ++requestRef.current;
 
     try {
       setLoading(true);
@@ -64,12 +83,22 @@ export const useNutrition = (date?: string) => {
 
       if (fetchError) throw fetchError;
 
-      applyEntries(data || []);
+      const rows: NutritionEntry[] = data || [];
+      const queued = (await loadQueued(user.id)).filter(
+        (q) => !rows.some((row) => `offline_${row.id}` === q.id)
+      );
+      if (request !== requestRef.current) return;
+      loadedRef.current = { date: targetDate, rows };
+      applyEntries([...rows, ...queued]);
     } catch (err: any) {
       console.error('❌ Error fetching nutrition entries:', err);
-      setError(toUserMessage(err));
+      const queued = await loadQueued(user.id);
+      if (request !== requestRef.current) return;
+      const known = loadedRef.current?.date === targetDate ? loadedRef.current.rows : [];
+      applyEntries([...known, ...queued]);
+      if (known.length + queued.length === 0) setError(toUserMessage(err));
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, targetDate]);
@@ -90,6 +119,8 @@ export const useNutrition = (date?: string) => {
     if (!user) return { success: false, error: 'Not authenticated' };
 
     const payload = {
+      // Made on the device so sending the same meal twice can't double it.
+      id: Crypto.randomUUID(),
       user_id: user.id,
       eaten_at: targetDate,
       name: input.name,
@@ -113,12 +144,16 @@ export const useNutrition = (date?: string) => {
       // optimistically so the diary/totals reflect it right away.
       const online = await isOnline().catch(() => true);
       if (!online) {
-        await queueOfflineAction('meal_log', payload);
+        try {
+          await queueOfflineAction('meal_log', payload);
+        } catch {
+          return { success: false, error: toUserMessage(err) };
+        }
         const optimistic: NutritionEntry = {
-          id: `offline_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
           created_at: new Date().toISOString(),
           meal_plan_item_id: null,
           ...payload,
+          id: `offline_${payload.id}`,
         };
         applyEntries([...entries, optimistic]);
         return { success: true, offline: true };

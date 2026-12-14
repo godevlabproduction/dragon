@@ -12,6 +12,7 @@ import React, { createContext, useState, useEffect, useContext, useMemo, useCall
 import { AppState, AppStateStatus } from 'react-native';
 import * as offlineService from '../services/offline';
 import { PendingActionType } from '../services/offline';
+import { useAuthContext } from './AuthContext';
 
 interface OfflineContextType {
   // State
@@ -28,13 +29,14 @@ interface OfflineContextType {
 const OfflineContext = createContext<OfflineContextType | undefined>(undefined);
 
 export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { session } = useAuthContext();
+  const sessionUserId = session?.user?.id;
   const [isOnline, setIsOnline] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   // Refs so the mount-once listeners never act on stale state (P17).
   const isSyncingRef = useRef(false);
   const pendingCountRef = useRef(0);
-  useEffect(() => { isSyncingRef.current = isSyncing; }, [isSyncing]);
   useEffect(() => { pendingCountRef.current = pendingCount; }, [pendingCount]);
 
   useEffect(() => {
@@ -86,6 +88,7 @@ export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
 
     try {
+      isSyncingRef.current = true;
       setIsSyncing(true);
       console.log('🔄 Starting sync...');
 
@@ -99,9 +102,19 @@ export const OfflineProvider: React.FC<{ children: ReactNode }> = ({ children })
       console.error('❌ Sync error:', error);
       return { synced: 0, failed: pendingCountRef.current };
     } finally {
+      isSyncingRef.current = false;
       setIsSyncing(false);
     }
   }, []);
+
+  // Anything left from the previous run goes out as soon as there is a signed-in
+  // user · the listeners above only react to a reconnect or a return to the app.
+  useEffect(() => {
+    if (!sessionUserId) return;
+    void (async () => {
+      if (await offlineService.isOnline()) await syncNow();
+    })();
+  }, [sessionUserId, syncNow]);
 
   // Queue an action for offline sync
   const queueAction = useCallback(async (type: PendingActionType, payload: any): Promise<void> => {

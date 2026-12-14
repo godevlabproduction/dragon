@@ -7,7 +7,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { supabase } from './supabase';
+import { supabase, getCurrentUserId } from './supabase';
 
 const QUEUE_KEY = '@sync_queue';
 const CACHE_KEYS = {
@@ -16,6 +16,10 @@ const CACHE_KEYS = {
   PROGRESS: '@progress',
   MESSAGES: '@messages',
 };
+
+/** Last loaded profile per account · see AuthContext. */
+const PROFILE_CACHE_PREFIX = '@profile_';
+export const profileCacheKey = (userId: string) => `${PROFILE_CACHE_PREFIX}${userId}`;
 
 export type PendingActionType = 'workout_log' | 'weight_entry' | 'message' | 'meal_log';
 
@@ -33,14 +37,77 @@ const generateId = (): string => {
   return `${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 };
 
+// Every read-modify-write of the stored queue goes through this chain, so an
+// action queued while a sync is running can never be overwritten by it.
+let queueLock: Promise<unknown> = Promise.resolve();
+const withQueueLock = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = queueLock.then(task, task);
+  queueLock = run.catch(() => {});
+  return run;
+};
+
+export interface WorkoutLogPayload {
+  id: string;
+  user_id: string | undefined;
+  workout_id: string | null | undefined;
+  started_at: string;
+  completed_at: string;
+  /** Logged sets per exercise · stored in workout_log_exercises. */
+  exercises: { exercise_id: string; sets_completed: any[] }[];
+}
+
 /**
- * Queue an action for later sync
+ * Writes a finished workout together with its sets. Safe to repeat with the
+ * same payload: the log id is generated on the device, so a retry after a lost
+ * response or a half-finished save completes the same log instead of
+ * creating a second one.
+ */
+export const writeWorkoutLog = async (
+  payload: Partial<WorkoutLogPayload>
+): Promise<void> => {
+  // Actions queued by older app versions carry neither `id` nor `exercises`.
+  const { exercises, ...log } = payload;
+
+  let { error } = await supabase.from('workout_logs').insert(log);
+  if (error?.code === '23503' && log.workout_id) {
+    // The workout was deleted meanwhile · keep what the client did anyway.
+    ({ error } = await supabase.from('workout_logs').insert({ ...log, workout_id: null }));
+  }
+  const alreadySaved = Boolean(log.id) && error?.code === '23505';
+  if (error && !alreadySaved) throw error;
+
+  if (!log.id || !exercises?.length) return;
+
+  if (alreadySaved) {
+    const { error: clearError } = await supabase
+      .from('workout_log_exercises')
+      .delete()
+      .eq('workout_log_id', log.id);
+    if (clearError) throw clearError;
+  }
+
+  const rows = exercises.map((e) => ({ workout_log_id: log.id, ...e }));
+  const { error: exercisesError } = await supabase.from('workout_log_exercises').insert(rows);
+  if (!exercisesError) return;
+  if (exercisesError.code !== '23503') throw exercisesError;
+
+  // An exercise was deleted meanwhile, which rejects the whole batch · save the
+  // others one by one and leave out only the deleted one.
+  for (const row of rows) {
+    const { error: rowError } = await supabase.from('workout_log_exercises').insert([row]);
+    if (rowError && rowError.code !== '23503') throw rowError;
+  }
+};
+
+/**
+ * Queue an action for later sync. Throws when the action could not be stored,
+ * so callers never report a save that did not happen.
  */
 export const queueOfflineAction = async (
   type: PendingActionType,
   payload: any
 ): Promise<void> => {
-  try {
+  await withQueueLock(async () => {
     const queue = await getQueue();
     const action: PendingAction = {
       id: generateId(),
@@ -53,9 +120,7 @@ export const queueOfflineAction = async (
     await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
 
     console.log(`📥 Queued offline action: ${type}`, action.id);
-  } catch (error) {
-    console.error('❌ Error queuing offline action:', error);
-  }
+  });
 };
 
 /**
@@ -74,12 +139,34 @@ const getQueue = async (): Promise<PendingAction[]> => {
 /**
  * Sync all pending actions
  */
-export const syncOfflineQueue = async (): Promise<{
-  synced: number;
-  failed: number;
-}> => {
+/** Actions of one type still waiting to be sent for the given user. */
+export const getPendingActions = async (
+  type: PendingActionType,
+  userId: string
+): Promise<PendingAction[]> =>
+  (await getQueue()).filter((a) => a.type === type && a.payload?.user_id === userId);
+
+let activeSync: Promise<{ synced: number; failed: number }> | null = null;
+
+export const syncOfflineQueue = (): Promise<{ synced: number; failed: number }> => {
+  if (!activeSync) {
+    activeSync = runSync().finally(() => {
+      activeSync = null;
+    });
+  }
+  return activeSync;
+};
+
+const runSync = async (): Promise<{ synced: number; failed: number }> => {
   try {
-    const queue = await getQueue();
+    const userId = await getCurrentUserId();
+    if (!userId) return { synced: 0, failed: 0 };
+
+    // Actions of another account on this phone stay queued until that
+    // account signs in again.
+    const queue = (await getQueue()).filter(
+      (action) => !action.payload?.user_id || action.payload.user_id === userId
+    );
 
     if (queue.length === 0) {
       console.log('✅ Sync queue is empty');
@@ -88,7 +175,7 @@ export const syncOfflineQueue = async (): Promise<{
 
     console.log(`🔄 Syncing ${queue.length} offline actions...`);
 
-    const failed: PendingAction[] = [];
+    let failedCount = 0;
     let syncedCount = 0;
 
     for (const action of queue) {
@@ -96,17 +183,22 @@ export const syncOfflineQueue = async (): Promise<{
 
       if (success) {
         syncedCount++;
+        // Removed one by one, so closing the app mid-sync can't resend it.
+        await withQueueLock(async () => {
+          const current = await getQueue();
+          await AsyncStorage.setItem(
+            QUEUE_KEY,
+            JSON.stringify(current.filter((a) => a.id !== action.id))
+          );
+        });
       } else {
-        failed.push(action);
+        failedCount++;
       }
     }
 
-    // Update queue with only failed actions
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(failed));
+    console.log(`✅ Synced: ${syncedCount}, Failed: ${failedCount}`);
 
-    console.log(`✅ Synced: ${syncedCount}, Failed: ${failed.length}`);
-
-    return { synced: syncedCount, failed: failed.length };
+    return { synced: syncedCount, failed: failedCount };
   } catch (error) {
     console.error('❌ Error syncing queue:', error);
     return { synced: 0, failed: 0 };
@@ -122,11 +214,7 @@ const syncAction = async (action: PendingAction): Promise<boolean> => {
 
     switch (action.type) {
       case 'workout_log': {
-        const { error } = await supabase
-          .from('workout_logs')
-          .insert(action.payload);
-
-        if (error) throw error;
+        await writeWorkoutLog(action.payload);
         break;
       }
 
@@ -155,7 +243,8 @@ const syncAction = async (action: PendingAction): Promise<boolean> => {
           .from('nutrition_entries')
           .insert(action.payload);
 
-        if (error) throw error;
+        // Same entry already stored by an attempt whose response got lost.
+        if (error && !(action.payload?.id && error.code === '23505')) throw error;
         break;
       }
 
@@ -233,7 +322,11 @@ export const getCachedData = async (key: string): Promise<any | null> => {
  */
 export const clearCache = async (): Promise<void> => {
   try {
-    await AsyncStorage.multiRemove(Object.values(CACHE_KEYS));
+    const keys = await AsyncStorage.getAllKeys();
+    await AsyncStorage.multiRemove([
+      ...Object.values(CACHE_KEYS),
+      ...keys.filter((key) => key.startsWith(PROFILE_CACHE_PREFIX)),
+    ]);
     console.log('🗑️ Cache cleared');
   } catch (error) {
     console.error('❌ Error clearing cache:', error);

@@ -22,6 +22,10 @@ export interface SavedSetLog {
 }
 
 export interface SavedWorkoutSession {
+  /** Owner of the session · absent on sessions saved by older versions. */
+  userId?: string;
+  /** Id the finished workout is saved under, kept so a retry never duplicates it. */
+  logId?: string;
   /** null for adhoc ("Слободен тренинг") sessions. */
   workoutId: string | null;
   workoutName: string;
@@ -54,9 +58,10 @@ export const saveSession = async (session: SavedWorkoutSession): Promise<void> =
 
 /**
  * Returns the saved session, or null when none exists, it is older than 12h
- * (expired sessions are removed), or the stored value is unreadable.
+ * (expired sessions are removed), it belongs to another account, or the stored
+ * value is unreadable.
  */
-export const loadSession = async (): Promise<SavedWorkoutSession | null> => {
+export const loadSession = async (userId?: string): Promise<SavedWorkoutSession | null> => {
   try {
     const raw = await AsyncStorage.getItem(SESSION_KEY);
     if (!raw) return null;
@@ -69,6 +74,7 @@ export const loadSession = async (): Promise<SavedWorkoutSession | null> => {
       await AsyncStorage.removeItem(SESSION_KEY);
       return null;
     }
+    if (session.userId && session.userId !== userId) return null;
     return session;
   } catch (error) {
     return null;

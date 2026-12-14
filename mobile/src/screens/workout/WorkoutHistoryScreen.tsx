@@ -134,7 +134,7 @@ const WorkoutHistoryContent: React.FC = () => {
     setDeleting(false);
     setDeleteTarget(null);
     if (deleteError) {
-      toast.error(deleteError.message || 'Бришењето не успеа. Обиди се повторно.');
+      toast.error(toUserMessage(deleteError, 'Бришењето не успеа. Обиди се повторно.'));
       return;
     }
     setExpandedId(prev => (prev === deleteTarget.id ? null : prev));

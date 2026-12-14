@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { Clock, Dumbbell, Play } from 'lucide-react-native';
 import { Button } from '../../common';
+import { useAuthContext } from '../../../contexts/AuthContext';
 import { useWeeklyPlan } from '../../../hooks/useWeeklyPlan';
 import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { loadSession, SavedWorkoutSession } from '../../../services/workoutSession';
@@ -33,7 +34,8 @@ const HERO_FALLBACK_IMAGE =
 
 export const WorkoutCard: React.FC = () => {
   const navigation = useNavigation<any>();
-  const { weeklyPlan, loading, refetch } = useWeeklyPlan();
+  const { user } = useAuthContext();
+  const { weeklyPlan, weeklyPlans, loading, refetch } = useWeeklyPlan();
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
@@ -47,20 +49,25 @@ export const WorkoutCard: React.FC = () => {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      loadSession().then((session) => {
+      loadSession(user?.id).then((session) => {
         if (active) setSavedSession(session);
       });
       return () => {
         active = false;
       };
-    }, [])
+    }, [user?.id])
   );
 
   const todaysWorkout = useMemo(() => {
     if (!weeklyPlan) return null;
     const today = new Date();
     const dayNumber = today.getDay() === 0 ? 7 : today.getDay();
-    const todaysDay = weeklyPlan.workout_days?.find(day => day.day_number === dayNumber);
+    // Several programs can run at once · one resting today must not hide
+    // another's workout.
+    const todaysDays = weeklyPlans.flatMap(
+      plan => plan.workout_days?.filter(day => day.day_number === dayNumber) ?? []
+    );
+    const todaysDay = todaysDays.find(day => !day.is_rest_day && day.workout) ?? todaysDays[0];
     if (!todaysDay) return null;
     if (todaysDay.is_rest_day || !todaysDay.workout) {
       return { isRestDay: true as const };
@@ -72,7 +79,7 @@ export const WorkoutCard: React.FC = () => {
       duration: todaysDay.workout.estimated_duration_minutes,
       exerciseCount: todaysDay.workout.workout_exercises?.length || 0,
     };
-  }, [weeklyPlan]);
+  }, [weeklyPlan, weeklyPlans]);
 
   const hasWorkout = !!todaysWorkout && !todaysWorkout.isRestDay;
 

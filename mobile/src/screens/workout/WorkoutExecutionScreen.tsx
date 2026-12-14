@@ -23,6 +23,7 @@ import {
   Platform,
 } from 'react-native';
 import { Image } from 'expo-image';
+import * as Crypto from 'expo-crypto';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import {
@@ -39,7 +40,7 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { supabase } from '../../services/supabase';
-import { queueOfflineAction, isOnline } from '../../services/offline';
+import { queueOfflineAction, writeWorkoutLog, isOnline } from '../../services/offline';
 import {
   saveSession,
   loadSession,
@@ -226,19 +227,28 @@ const RestCountdown: React.FC<RestCountdownProps> = React.memo(
   ({ total, onDone, styles, colors }) => {
     const [seconds, setSeconds] = useState(total);
     const [paused, setPaused] = useState(false);
-
-    useEffect(() => {
-      setSeconds(total);
-      setPaused(false);
-    }, [total]);
+    // Counts against a fixed end time, not by ticks: timers stop while the
+    // phone is locked, and the rest must not stretch because of that.
+    const endsAtRef = useRef(Date.now() + total * 1000);
 
     useEffect(() => {
       if (paused) return;
       const id = setInterval(() => {
-        setSeconds((s) => (s <= 1 ? 0 : s - 1));
-      }, WORKOUT_TIMER_INTERVAL);
+        setSeconds(Math.max(0, Math.ceil((endsAtRef.current - Date.now()) / 1000)));
+      }, WORKOUT_TIMER_INTERVAL / 2);
       return () => clearInterval(id);
     }, [paused]);
+
+    const shift = (delta: number) => {
+      const next = Math.max(0, seconds + delta);
+      endsAtRef.current = Date.now() + next * 1000;
+      setSeconds(next);
+    };
+
+    const togglePause = () => {
+      if (paused) endsAtRef.current = Date.now() + seconds * 1000;
+      setPaused(!paused);
+    };
 
     useEffect(() => {
       if (seconds === 0) onDone();
@@ -261,7 +271,7 @@ const RestCountdown: React.FC<RestCountdownProps> = React.memo(
         <View style={styles.restControls}>
           <TouchableOpacity
             style={styles.restRoundButton}
-            onPress={() => setSeconds((s) => Math.max(0, s - 10))}
+            onPress={() => shift(-10)}
             activeOpacity={0.7}
           >
             <Text style={styles.restRoundText}>-10с</Text>
@@ -269,7 +279,7 @@ const RestCountdown: React.FC<RestCountdownProps> = React.memo(
 
           <TouchableOpacity
             style={styles.restPauseButton}
-            onPress={() => setPaused((p) => !p)}
+            onPress={togglePause}
             activeOpacity={0.7}
           >
             {paused ? (
@@ -284,7 +294,7 @@ const RestCountdown: React.FC<RestCountdownProps> = React.memo(
 
           <TouchableOpacity
             style={styles.restRoundButton}
-            onPress={() => setSeconds((s) => Math.max(0, s + 10))}
+            onPress={() => shift(10)}
             activeOpacity={0.7}
           >
             <Text style={styles.restRoundText}>+10с</Text>
@@ -340,6 +350,8 @@ const WorkoutExecutionScreen: React.FC = () => {
     [exerciseId: string]: SetLog[];
   }>({});
   const [saving, setSaving] = useState(false);
+  // One id per session, reused by every save attempt (see writeWorkoutLog).
+  const logIdRef = useRef<string>(Crypto.randomUUID());
   // Settable so a restored session keeps its original start time (duration
   // math and the saved started_at both read from here).
   const [startTime, setStartTime] = useState(new Date().toISOString());
@@ -351,7 +363,7 @@ const WorkoutExecutionScreen: React.FC = () => {
 
   // --- Post-workout summary + PR detection (presentation only · none of
   // this affects the workout_logs / workout_log_exercises writes above).
-  const { prs, loading: prsLoading } = usePrs();
+  const { prs, loading: prsLoading, failed: prsFailed } = usePrs();
   // Baseline PRs as they stood *before* this workout's save · captured once
   // from the first successful `prs` load and never touched again, so a
   // refetch triggered after saveWorkoutLog can't make every top set look
@@ -364,11 +376,11 @@ const WorkoutExecutionScreen: React.FC = () => {
   const [summary, setSummary] = useState<WorkoutSummary | null>(null);
 
   useEffect(() => {
-    if (!prsLoading && !baselineLoaded.current) {
+    if (!prsLoading && !prsFailed && !baselineLoaded.current) {
       prsByExercise.current = new Map(prs.map((p) => [p.exercise_id, p]));
       baselineLoaded.current = true;
     }
-  }, [prsLoading, prs]);
+  }, [prsLoading, prsFailed, prs]);
 
   // --- Visual/navigation-only state: which set is currently on screen and
   // the rest timer that runs between sets. None of this affects what gets
@@ -497,6 +509,7 @@ const WorkoutExecutionScreen: React.FC = () => {
     }
     setExerciseLogs(restoredLogs);
     setStartTime(saved.startedAt);
+    if (saved.logId) logIdRef.current = saved.logId;
     setCurrentWeIndex(saved.currentWeIndex ?? 0);
     setCurrentSetIndex(saved.currentSetIndex ?? 0);
     setLoading(false);
@@ -509,7 +522,7 @@ const WorkoutExecutionScreen: React.FC = () => {
       // Session survival: a saved unfinished session (<12h) that matches this
       // route (same workoutId, or both adhoc) restores silently. A saved
       // session for a DIFFERENT workout stays untouched on disk.
-      const saved = await loadSession();
+      const saved = await loadSession(user?.id);
       if (cancelled) return;
       const matches =
         !!saved && (adhoc ? saved.adhoc : !saved.adhoc && saved.workoutId === workoutId);
@@ -539,6 +552,8 @@ const WorkoutExecutionScreen: React.FC = () => {
     const id = setTimeout(() => {
       if (sessionClosedRef.current) return;
       saveSession({
+        userId: user?.id,
+        logId: logIdRef.current,
         workoutId: adhoc ? null : workoutId ?? null,
         workoutName: workout.name ?? 'Тренинг',
         adhoc: !!adhoc,
@@ -699,10 +714,9 @@ const WorkoutExecutionScreen: React.FC = () => {
       const updated = { ...prev };
       if (!updated[exerciseId]) return prev;
 
-      updated[exerciseId][setIndex] = {
-        ...updated[exerciseId][setIndex],
-        [field]: parseFloat(value) || 0,
-      };
+      updated[exerciseId] = updated[exerciseId].map((s, i) =>
+        i === setIndex ? { ...s, [field]: parseFloat(value) || 0 } : s
+      );
       return updated;
     });
   };
@@ -726,7 +740,21 @@ const WorkoutExecutionScreen: React.FC = () => {
       return;
     }
 
-    saveWorkoutLog();
+    // A value still being typed counts too · the input may not have blurred.
+    const typed = typedValue();
+    let finalLogs = exerciseLogs;
+    if (typed && currentWe) {
+      commitEditing();
+      const exerciseId = currentWe.exercise.id;
+      finalLogs = {
+        ...exerciseLogs,
+        [exerciseId]: (exerciseLogs[exerciseId] ?? []).map((s, i) =>
+          i === currentSetIndex ? { ...s, [typed.field]: typed.value } : s
+        ),
+      };
+    }
+
+    saveWorkoutLog(finalLogs);
   };
 
   // Lookup against this screen's already-loaded exercise list · no extra
@@ -739,58 +767,38 @@ const WorkoutExecutionScreen: React.FC = () => {
     return we?.exercise?.name_mk ?? 'Вежба';
   };
 
-  const saveWorkoutLog = async () => {
+  const saveWorkoutLog = async (finalLogs: { [exerciseId: string]: SetLog[] }) => {
     setSaving(true);
 
     try {
-      // Create workout log
       const logPayload = {
+        id: logIdRef.current,
         user_id: user?.id,
         workout_id: adhoc ? null : workoutId,
         started_at: startTime,
         completed_at: new Date().toISOString(),
+        exercises: Object.entries(finalLogs)
+          .map(([exerciseId, sets]) => ({
+            exercise_id: exerciseId,
+            sets_completed: sets.filter((set) => set.done),
+          }))
+          .filter((e) => e.sets_completed.length > 0),
       };
-      const { data: workoutLog, error: logError } = await supabase
-        .from('workout_logs')
-        .insert(logPayload)
-        .select()
-        .single();
 
       let queuedOffline = false;
-      if (logError) {
-        // No network → queue for the offline sync service and proceed to the
-        // summary as a success. A genuine server error while online is NOT
-        // queued · it surfaces so the user can retry.
-        const online = await isOnline();
-        if (online) {
+      try {
+        await writeWorkoutLog(logPayload);
+      } catch (saveError) {
+        // No network → queue the whole workout, sets included, and proceed to
+        // the summary as a success. A genuine server error while online is NOT
+        // queued · it surfaces so the user can retry, with the session intact.
+        if (await isOnline()) {
           toast.error('Неуспешно зачувување на тренингот. Обидете се повторно.');
           return;
         }
         await queueOfflineAction('workout_log', logPayload);
         queuedOffline = true;
         toast.info('Нема интернет · тренингот ќе се зачува автоматски');
-      }
-
-      // Create exercise logs (only when the log row itself was written now).
-      if (!queuedOffline && workoutLog) {
-        let exerciseInsertFailed = false;
-        for (const [exerciseId, sets] of Object.entries(exerciseLogs)) {
-          const completedSets = sets.filter((set) => set.done);
-
-          if (completedSets.length > 0) {
-            const { error: exError } = await supabase
-              .from('workout_log_exercises')
-              .insert({
-                workout_log_id: workoutLog.id,
-                exercise_id: exerciseId,
-                sets_completed: completedSets,
-              });
-            if (exError) exerciseInsertFailed = true;
-          }
-        }
-        if (exerciseInsertFailed) {
-          toast.error('Некои серии не се зачуваа целосно.');
-        }
       }
 
       // Build the post-workout summary · duration, totals, and any new PRs
@@ -800,9 +808,9 @@ const WorkoutExecutionScreen: React.FC = () => {
         1,
         Math.round((Date.now() - new Date(startTime).getTime()) / 60000)
       );
-      const allSets = Object.values(exerciseLogs).flat();
+      const allSets = Object.values(finalLogs).flat();
       const setsCount = allSets.filter((s) => s.done).length;
-      const exercisesCount = Object.values(exerciseLogs).filter((sets) =>
+      const exercisesCount = Object.values(finalLogs).filter((sets) =>
         sets.some((s) => s.done)
       ).length;
 
@@ -811,7 +819,7 @@ const WorkoutExecutionScreen: React.FC = () => {
       // every weighted set as a new record against an empty baseline.
       const newPrs: SummaryPr[] = !baselineLoaded.current
         ? []
-        : Object.entries(exerciseLogs).flatMap(([exerciseId, sets]) => {
+        : Object.entries(finalLogs).flatMap(([exerciseId, sets]) => {
             const top = sets
               .filter((s) => s.done && s.weight_kg > 0)
               .sort((a, b) => b.weight_kg - a.weight_kg || b.reps - a.reps)[0];
@@ -837,7 +845,7 @@ const WorkoutExecutionScreen: React.FC = () => {
       // Coach-prescribed workouts only (never adhoc) · fire-and-forget, a
       // messaging hiccup must never block the summary screen from showing.
       if (!queuedOffline && !adhoc && user?.id && workout) {
-        const report = buildWorkoutReport(workout, exerciseLogs, durationMin);
+        const report = buildWorkoutReport(workout, finalLogs, durationMin);
         if (report) notifyCoachOfCompletion(user.id, report);
       }
 
@@ -934,15 +942,17 @@ const WorkoutExecutionScreen: React.FC = () => {
     setEditingValue(value > 0 ? value.toString() : '');
   };
 
-  const commitEditing = () => {
-    if (!currentWe || !editingField) {
-      setEditingField(null);
-      return;
-    }
+  const typedValue = (): { field: 'reps' | 'weight_kg'; value: number } | null => {
+    if (!editingField) return null;
     const parsed = parseFloat(editingValue.replace(',', '.'));
-    if (!isNaN(parsed) && isFinite(parsed) && parsed >= 0) {
-      const value = editingField === 'reps' ? Math.round(parsed) : parsed;
-      updateSet(currentWe.exercise.id, currentSetIndex, editingField, value.toString());
+    if (isNaN(parsed) || !isFinite(parsed) || parsed < 0) return null;
+    return { field: editingField, value: editingField === 'reps' ? Math.round(parsed) : parsed };
+  };
+
+  const commitEditing = () => {
+    const typed = typedValue();
+    if (currentWe && typed) {
+      updateSet(currentWe.exercise.id, currentSetIndex, typed.field, typed.value.toString());
     }
     setEditingField(null);
     setEditingValue('');
@@ -953,7 +963,7 @@ const WorkoutExecutionScreen: React.FC = () => {
   const handlePrevSet = () => {
     if (isFirstSet || advancingRef.current) return;
     advancingRef.current = true;
-    setEditingField(null);
+    commitEditing();
 
     if (currentSetIndex > 0) {
       setCurrentSetIndex((i) => i - 1);
@@ -967,18 +977,44 @@ const WorkoutExecutionScreen: React.FC = () => {
     setRestActive(false);
   };
 
+  /**
+   * Where to go after the last set of an exercise: forward to the next one with
+   * sets left, then around to anything skipped earlier. Null only when every
+   * set is done, so the "all exercises finished" screen never shows early.
+   */
+  const findNextOpenExercise = (): { weIndex: number; setIndex: number } | null => {
+    const count = sortedExercises.length;
+    for (let step = 1; step <= count; step += 1) {
+      const weIndex = (currentWeIndex + step) % count;
+      const we = sortedExercises[weIndex];
+      const isCurrentExercise = we.exercise.id === currentWe.exercise.id;
+      const sets = (exerciseLogs[we.exercise.id] ?? []).slice(0, we.sets);
+      const setIndex = sets.findIndex(
+        (s, i) => !s.done && !(isCurrentExercise && i === currentSetIndex)
+      );
+      if (setIndex !== -1) return { weIndex, setIndex };
+      // The same exercise listed twice shares one set of logs · still show its
+      // second turn instead of treating it as already finished.
+      const isRepeat = sortedExercises
+        .slice(0, weIndex)
+        .some((other) => other.exercise.id === we.exercise.id);
+      if (step === 1 && weIndex > currentWeIndex && isRepeat) return { weIndex, setIndex: 0 };
+    }
+    return null;
+  };
+
   const handleNextSet = () => {
     if (!currentWe || advancingRef.current) return;
     advancingRef.current = true;
-    setEditingField(null);
+    commitEditing();
     markSetDone(currentWe.exercise.id, currentSetIndex);
 
-    const finishingWorkout =
-      isLastSetOfExercise && currentWeIndex >= sortedExercises.length - 1;
+    const next = isLastSetOfExercise ? findNextOpenExercise() : null;
+    const finishingWorkout = isLastSetOfExercise && !next;
 
     if (isLastSetOfExercise) {
-      setCurrentWeIndex((i) => i + 1);
-      setCurrentSetIndex(0);
+      setCurrentWeIndex(next ? next.weIndex : sortedExercises.length);
+      setCurrentSetIndex(next ? next.setIndex : 0);
     } else {
       setCurrentSetIndex((i) => i + 1);
     }
@@ -1007,7 +1043,7 @@ const WorkoutExecutionScreen: React.FC = () => {
    */
   const handleJumpToExercise = (index: number) => {
     if (index === currentWeIndex || advancingRef.current) return;
-    setEditingField(null);
+    commitEditing();
     setRestActive(false);
 
     const target = sortedExercises[index];
