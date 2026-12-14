@@ -19,9 +19,9 @@ import {
   TextInput,
   ActivityIndicator,
   Modal,
-  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { Image } from 'expo-image';
 import * as Crypto from 'expo-crypto';
 import { SafeAreaView } from 'react-native-safe-area-context';

@@ -8,7 +8,8 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import { KeyboardAvoidingView } from '../ui/KeyboardAvoidingView';
 import { ChevronLeft, Feather, Dumbbell, HeartPulse, User, UserRound } from 'lucide-react-native';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { supabase } from '../../services/supabase';

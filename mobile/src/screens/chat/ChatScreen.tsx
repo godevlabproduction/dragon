@@ -11,12 +11,12 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   NativeSyntheticEvent,
   NativeScrollEvent,
 } from 'react-native';
+import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../../navigation/types';
@@ -87,6 +87,8 @@ const ChatScreen: React.FC = () => {
   const flatListRef = useRef<FlatList>(null);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  // Where the thread starts on screen · Android needs it to clear the keyboard.
+  const [bodyTop, setBodyTop] = React.useState(0);
   const toast = useToast();
 
   useEffect(() => {
@@ -324,14 +326,14 @@ const ChatScreen: React.FC = () => {
       )}
 
       {/* Body */}
-      <View style={styles.body}>
+      <View style={styles.body} onLayout={e => setBodyTop(e.nativeEvent.layout.y)}>
         {loading && messages.length === 0 ? (
           <LoadingSpinner fullScreen text="Вчитување пораки..." />
         ) : (
           <KeyboardAvoidingView
             style={styles.container}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : bodyTop}
           >
             {messages.length === 0 ? (
               <View style={styles.emptyContainer}>

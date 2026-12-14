@@ -6,8 +6,8 @@ import {
   ActivityIndicator,
   Text,
   TouchableOpacity,
-  KeyboardAvoidingView,
 } from 'react-native';
+import { KeyboardAvoidingView } from './KeyboardAvoidingView';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Reanimated, {
   useSharedValue,

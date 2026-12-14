@@ -9,12 +9,12 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   NativeSyntheticEvent,
   NativeScrollEvent,
 } from 'react-native';
+import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ArrowLeft, Bell, BellOff, Images, Search, X } from 'lucide-react-native';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
@@ -35,6 +35,8 @@ import { IconButton } from '../../components/common';
 import { ChatComposer } from '../../components/chat/ChatComposer';
 import { useToast } from '../../components/common/Toast';
 import type { ChatMediaResult } from '../../services/chatMedia';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardVisible } from '../../hooks/useKeyboardVisible';
 
 const DmChatContent: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -71,6 +73,8 @@ const DmChatContent: React.FC = () => {
   const listRef = useRef<FlatList>(null);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const toast = useToast();
 
   // Autoscroll only when the tail changes: on first load, own sends, or when
@@ -239,6 +243,8 @@ const DmChatContent: React.FC = () => {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={10}
+        // On Android ScreenContainer already makes room for the keyboard.
+        enabled={Platform.OS === 'ios'}
       >
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -363,16 +369,18 @@ const DmChatContent: React.FC = () => {
           </View>
         )}
 
-        <ChatComposer
-          value={text}
-          onChangeText={setText}
-          onSend={handleSend}
-          sending={sending}
-          userId={user?.id}
-          onSendMedia={handleSendMedia}
-          placeholder="Порака…"
-          onTyping={notifyTyping}
-        />
+        <View style={{ paddingBottom: keyboardVisible ? 0 : insets.bottom }}>
+          <ChatComposer
+            value={text}
+            onChangeText={setText}
+            onSend={handleSend}
+            sending={sending}
+            userId={user?.id}
+            onSendMedia={handleSendMedia}
+            placeholder="Порака…"
+            onTyping={notifyTyping}
+          />
+        </View>
       </KeyboardAvoidingView>
 
       <MessageOptionsSheet

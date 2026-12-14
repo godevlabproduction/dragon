@@ -12,10 +12,10 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
-  KeyboardAvoidingView,
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft, Users, MessageCircle, UserRound } from 'lucide-react-native';

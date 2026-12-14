@@ -21,8 +21,8 @@ import {
   ViewStyle,
   StyleProp,
   AccessibilityInfo,
-  KeyboardAvoidingView,
 } from 'react-native';
+import { KeyboardAvoidingView } from './KeyboardAvoidingView';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../../theme/ThemeContext';

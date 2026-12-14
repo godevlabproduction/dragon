@@ -10,10 +10,10 @@ import {
   FlatList,
   TextInput,
   TouchableOpacity,
-  KeyboardAvoidingView,
   Platform,
   Alert,
 } from 'react-native';
+import { KeyboardAvoidingView } from '../../components/ui/KeyboardAvoidingView';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ArrowLeft, MessageCircle, Send } from 'lucide-react-native';
 import { ScreenContainer, ScreenErrorBoundary, SkeletonRows } from '../../components/ui';
@@ -27,6 +27,8 @@ import { RootStackParamList } from '../../navigation/types';
 import { FONTS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardVisible } from '../../hooks/useKeyboardVisible';
 
 const CommentsContent: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -38,6 +40,8 @@ const CommentsContent: React.FC = () => {
   const [sending, setSending] = useState(false);
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const toast = useToast();
 
   const isTrainer = Boolean(profile?.is_trainer);
@@ -67,6 +71,8 @@ const CommentsContent: React.FC = () => {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={10}
+        // On Android ScreenContainer already makes room for the keyboard.
+        enabled={Platform.OS === 'ios'}
       >
         <View style={styles.headerRow}>
           <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8} style={styles.backButton}>
@@ -124,7 +130,7 @@ const CommentsContent: React.FC = () => {
           }}
         />
 
-        <View style={styles.inputRow}>
+        <View style={[styles.inputRow, { paddingBottom: keyboardVisible ? 10 : Math.max(24, insets.bottom + 10) }]}>
           <TextInput
             style={styles.input}
             placeholder="Напишете коментар..."
@@ -233,7 +239,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 24,
     gap: 10,
   },
   input: {
