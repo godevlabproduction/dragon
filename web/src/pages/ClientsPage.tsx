@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { Card, Table, Badge, SearchInput, Skeleton, EmptyState, type Column } from '../components/ui';
 import { useClients, type ClientRow } from '../lib/clients';
+import { matchesName } from '../lib/nameSearch';
 
 const daysSince = (iso: string): number => {
   const then = new Date(iso).setHours(0, 0, 0, 0);
@@ -36,9 +37,8 @@ const ClientsPage = () => {
     if (!q) return clients;
     return clients.filter((c) => {
       return (
-        displayName(c).toLowerCase().includes(q) ||
-        (c.email || '').toLowerCase().includes(q) ||
-        (c.username || '').toLowerCase().includes(q)
+        matchesName(query, displayName(c), c.username) ||
+        (c.email || '').toLowerCase().includes(q)
       );
     });
   }, [clients, query]);

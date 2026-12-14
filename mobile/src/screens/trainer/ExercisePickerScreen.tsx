@@ -22,6 +22,7 @@ import type { Exercise } from '../../types/database';
 import type { RootStackParamList } from '../../navigation/types';
 import { AmbientBackground } from '../../components/ui/Glass';
 import { toUserMessage } from '../../utils/errors';
+import { equipmentLabel } from '../../utils/equipment';
 
 const DEFAULT_SETS = 4;
 const DEFAULT_REPS = '8-10';
@@ -205,7 +206,7 @@ const ExercisePickerScreen: React.FC = () => {
                   {ex.name_mk}
                 </Text>
                 <Text style={styles.meta} numberOfLines={1}>
-                  {[...(ex.muscle_groups ?? []), ex.equipment].filter(Boolean).join(' · ')}
+                  {[...(ex.muscle_groups ?? []), equipmentLabel(ex.equipment)].filter(Boolean).join(' · ')}
                 </Text>
               </TouchableOpacity>
             );

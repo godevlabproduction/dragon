@@ -21,6 +21,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import type { Profile } from '../../types/database';
 import { toUserMessage } from '../../utils/errors';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import { matchesName } from '../../utils/nameSearch';
 
 type NavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -106,13 +107,8 @@ const TrainerClientsContent: React.FC = () => {
   useFocusRefetch(fetchClients, 5_000);
 
   const visibleClients = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const filtered = normalizedQuery
-      ? clients.filter(client => {
-          const name = (client.full_name || '').toLowerCase();
-          const username = (client.username || '').toLowerCase();
-          return name.includes(normalizedQuery) || username.includes(normalizedQuery);
-        })
+    const filtered = query.trim()
+      ? clients.filter(client => matchesName(query, client.full_name, client.username))
       : clients;
 
     const needsAttention = (client: Profile): boolean => {

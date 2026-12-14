@@ -17,6 +17,7 @@ import { RootStackParamList } from '../../navigation/types';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
+import { matchesName } from '../../utils/nameSearch';
 
 const GroupManageContent: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -80,9 +81,7 @@ const GroupManageContent: React.FC = () => {
   };
 
   const visible = query.trim()
-    ? clients.filter(c =>
-        `${c.full_name || ''} ${c.username}`.toLowerCase().includes(query.trim().toLowerCase())
-      )
+    ? clients.filter(c => matchesName(query, c.full_name, c.username))
     : clients;
 
   return (

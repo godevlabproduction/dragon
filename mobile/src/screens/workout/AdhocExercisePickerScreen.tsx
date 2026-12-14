@@ -21,6 +21,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import { AmbientBackground } from '../../components/ui/Glass';
 import type { AppColors } from '../../theme/palettes';
+import { equipmentLabel } from '../../utils/equipment';
 
 const clampSets = (n: number) => Math.min(50, Math.max(1, n));
 
@@ -212,7 +213,7 @@ const AdhocExercisePickerScreen: React.FC = () => {
                 </View>
                 <Text style={styles.cardName} numberOfLines={2}>{ex.name_mk}</Text>
                 <Text style={styles.cardMeta} numberOfLines={1}>
-                  {[...(ex.muscle_groups ?? []), ex.equipment].filter(Boolean).join(' · ')}
+                  {[...(ex.muscle_groups ?? []), equipmentLabel(ex.equipment)].filter(Boolean).join(' · ')}
                 </Text>
               </TouchableOpacity>
             );

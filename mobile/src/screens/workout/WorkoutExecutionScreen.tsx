@@ -57,6 +57,7 @@ import { AmbientBackground, GlassSheet } from '../../components/ui/Glass';
 import { usePrs } from '../../hooks/useExerciseHistory';
 import { PrRecord } from '../../types/database';
 import { ShareCard } from '../../types/cards';
+import { formatKgMK } from '../../utils/formatters';
 
 type RouteParams = {
   WorkoutExecution: {
@@ -86,7 +87,7 @@ interface SetLog {
 }
 
 /** A set worth keeping: confirmed, or entered by the client but not confirmed yet. */
-const isLoggedSet = (s: SetLog) => s.done || (!!s.touched && s.reps > 0);
+const isLoggedSet = (s: SetLog) => s.reps > 0 && (s.done || !!s.touched);
 
 /** Write one value into a set · only a real change counts as the client's own entry. */
 const withSetValue = (s: SetLog, field: 'weight_kg' | 'reps', value: number): SetLog =>
@@ -418,6 +419,8 @@ const WorkoutExecutionScreen: React.FC = () => {
   // the header ✕, Android hardware back, and gesture pops alike via the
   // navigation 'beforeRemove' listener.
   const [exitConfirm, setExitConfirm] = useState(false);
+  // The unconfirmed set with suggested values the client is asked about on finish.
+  const [suggestedSet, setSuggestedSet] = useState<{ reps: number; weight_kg: number } | null>(null);
   const hasLoggedData = React.useMemo(
     () => Object.values(exerciseLogs).some((sets) => sets.some(isLoggedSet)),
     [exerciseLogs]
@@ -741,7 +744,11 @@ const WorkoutExecutionScreen: React.FC = () => {
     });
   };
 
-  const handleComplete = async () => {
+  /**
+   * `currentSet` is the answer for a set on screen that still holds only the
+   * suggested values · without an answer the client is asked first.
+   */
+  const handleComplete = (currentSet?: 'keep' | 'skip') => {
     // A value still being typed counts too · the input may not have blurred.
     const typed = typedValue();
     let enteredLogs = exerciseLogs;
@@ -754,6 +761,22 @@ const WorkoutExecutionScreen: React.FC = () => {
           i === currentSetIndex ? withSetValue(s, typed.field, typed.value) : s
         ),
       };
+    }
+
+    const onScreen = currentWe ? enteredLogs[currentWe.exercise.id]?.[currentSetIndex] : undefined;
+    if (onScreen && onScreen.reps > 0 && !isLoggedSet(onScreen)) {
+      if (!currentSet) {
+        setSuggestedSet({ reps: onScreen.reps, weight_kg: onScreen.weight_kg });
+        return;
+      }
+      if (currentSet === 'keep') {
+        enteredLogs = {
+          ...enteredLogs,
+          [currentWe.exercise.id]: enteredLogs[currentWe.exercise.id].map((s, i) =>
+            i === currentSetIndex ? { ...s, done: true } : s
+          ),
+        };
+      }
     }
 
     // Finishing straight after entering a set, without "Следна серија", must
@@ -1023,6 +1046,12 @@ const WorkoutExecutionScreen: React.FC = () => {
 
   const handleNextSet = () => {
     if (!currentWe || advancingRef.current) return;
+    const typed = typedValue();
+    const reps = typed?.field === 'reps' ? typed.value : currentLog?.reps ?? 0;
+    if (reps <= 0) {
+      toast.error('Внесете повторувања за оваа серија.');
+      return;
+    }
     advancingRef.current = true;
     commitEditing();
     markSetDone(currentWe.exercise.id, currentSetIndex);
@@ -1475,7 +1504,7 @@ const WorkoutExecutionScreen: React.FC = () => {
 
         <TouchableOpacity
           style={styles.finishButton}
-          onPress={handleComplete}
+          onPress={() => handleComplete()}
           disabled={saving}
           activeOpacity={0.85}
         >
@@ -1568,6 +1597,31 @@ const WorkoutExecutionScreen: React.FC = () => {
           pendingLeaveActionRef.current = null;
           setExitConfirm(false);
         }}
+      />
+
+      {/* Finishing on a set that was never confirmed or changed. */}
+      <ConfirmSheet
+        visible={!!suggestedSet}
+        title="Да се зачува и оваа серија?"
+        message={
+          suggestedSet
+            ? suggestedSet.weight_kg > 0
+              ? `${formatKgMK(suggestedSet.weight_kg)} × ${suggestedSet.reps} повторувања`
+              : `${suggestedSet.reps} повторувања`
+            : undefined
+        }
+        confirmLabel="Зачувај ја"
+        cancelLabel="Не ја направив"
+        danger={false}
+        onConfirm={() => {
+          setSuggestedSet(null);
+          handleComplete('keep');
+        }}
+        onCancel={() => {
+          setSuggestedSet(null);
+          handleComplete('skip');
+        }}
+        onDismiss={() => setSuggestedSet(null)}
       />
 
       {/* Removing an adhoc exercise that already has logged sets. */}

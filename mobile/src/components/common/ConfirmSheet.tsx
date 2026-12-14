@@ -20,6 +20,8 @@ interface ConfirmSheetProps {
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Android back, when it must differ from what the cancel button does. */
+  onDismiss?: () => void;
 }
 
 export const ConfirmSheet: React.FC<ConfirmSheetProps> = ({
@@ -32,12 +34,13 @@ export const ConfirmSheet: React.FC<ConfirmSheetProps> = ({
   busy = false,
   onConfirm,
   onCancel,
+  onDismiss,
 }) => {
   const { colors } = useTheme();
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss ?? onCancel}>
       <View style={styles.overlay}>
         <View style={styles.sheet}>
           <Text style={styles.title}>{title}</Text>
