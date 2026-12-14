@@ -454,3 +454,25 @@
   color: var(--color-danger);
   font-size: var(--fs-sm);
 }
+
+/* ---- workouts without a day (below the weekly grid) ---- */
+.pb-unplaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.pb-unplaced__hint {
+  font-size: var(--fs-xs);
+  color: var(--color-text-subtle);
+}
+.pb-unplaced__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--fs-sm);
+}

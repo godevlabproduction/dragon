@@ -65,7 +65,7 @@ const AtRiskClientsCard = () => {
     () =>
       clients
         .map((c) => ({ client: c, days: c.lastWorkoutAt ? daysSince(c.lastWorkoutAt) : NEVER }))
-        .filter((r) => r.days > 7)
+        .filter((r) => r.days >= 7)
         .sort((a, b) => b.days - a.days)
         .slice(0, 8),
     [clients]
@@ -84,7 +84,7 @@ const AtRiskClientsCard = () => {
           compact
           icon={<CheckCircle2 size={28} style={{ color: 'var(--color-success)' }} />}
           title="Сите клиенти се активни"
-          description="Нема клиенти без тренинг подолго од 7 дена."
+          description="Нема клиенти без тренинг 7 или повеќе дена."
         />
       ) : (
         <div className="risk-list">

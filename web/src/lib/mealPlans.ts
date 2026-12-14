@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { toUserMessage } from './errors';
 import { useAuth } from '../contexts/AuthContext';
+import type { MealComponent } from './mealTemplates';
 
 export type MealSlot = 'појадок' | 'ручек' | 'ужина' | 'вечера';
 export const MEAL_SLOTS: MealSlot[] = ['појадок', 'ручек', 'ужина', 'вечера'];
@@ -52,6 +53,7 @@ export interface MealPlanItem {
   notes: string | null;
   prep_notes: string | null;
   image_url: string | null;
+  components?: MealComponent[] | null;
   sort_order: number;
   created_at: string;
 }
@@ -73,7 +75,29 @@ export interface AddItemInput {
   notes?: string | null;
   prep_notes?: string | null;
   image_url?: string | null;
+  components?: MealComponent[];
 }
+
+/**
+ * Every plan item, read page by page: the server returns at most 1000 rows per
+ * request and drops the rest without an error, which cut off weekend meals.
+ */
+const fetchAllItems = async (): Promise<MealPlanItem[]> => {
+  const PAGE = 1000;
+  const all: MealPlanItem[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('meal_plan_items')
+      .select('*')
+      .order('weekday')
+      .order('sort_order')
+      .order('id')
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    all.push(...((data ?? []) as MealPlanItem[]));
+    if (!data || data.length < PAGE) return all;
+  }
+};
 
 export const useMealPlanBuilder = () => {
   const { session } = useAuth();
@@ -85,12 +109,12 @@ export const useMealPlanBuilder = () => {
 
   const refetch = useCallback(async () => {
     setLoading(true);
-    const [{ data: planRows }, { data: itemRows }] = await Promise.all([
+    const [{ data: planRows }, itemRows] = await Promise.all([
       supabase.from('meal_plans').select('id, name, description, created_by, created_at, updated_at').order('created_at', { ascending: false }),
-      supabase.from('meal_plan_items').select('id, plan_id, weekday, slot, name, calories, protein_g, carbs_g, fat_g, notes, prep_notes, image_url, sort_order, created_at').order('weekday').order('sort_order'),
+      fetchAllItems().catch(() => null),
     ]);
     setPlans((planRows ?? []) as MealPlan[]);
-    setItems((itemRows ?? []) as MealPlanItem[]);
+    if (itemRows) setItems(itemRows);
     setLoading(false);
   }, []);
 
@@ -142,6 +166,7 @@ export const useMealPlanBuilder = () => {
       notes: input.notes?.trim() || null,
       prep_notes: input.prep_notes ?? null,
       image_url: input.image_url ?? null,
+      ...(input.components ? { components: input.components } : {}),
       sort_order,
     });
     if (!error) await refetch();
@@ -163,29 +188,42 @@ export const useMealPlanBuilder = () => {
     return { success: !error, error: toUserMessage(error) };
   };
 
+  /** Copies one day over another. The old meals go last, so a failed copy never
+   * leaves the target day empty. Returns the error, or null. */
+  const replaceDay = async (planId: string, fromWeekday: number, toWeekday: number) => {
+    const source = itemsFor(planId).filter((i) => i.weekday === fromWeekday);
+    const { data: old, error: oldError } = await supabase
+      .from('meal_plan_items')
+      .select('id')
+      .eq('plan_id', planId)
+      .eq('weekday', toWeekday);
+    if (oldError) return oldError;
+
+    if (source.length) {
+      const { error } = await supabase.from('meal_plan_items').insert(
+        source.map(({ id, created_at, ...rest }) => ({ ...rest, weekday: toWeekday })),
+      );
+      if (error) return error;
+    }
+    if (old?.length) {
+      const { error } = await supabase
+        .from('meal_plan_items')
+        .delete()
+        .in('id', old.map((row) => row.id));
+      if (error) return error;
+    }
+    return null;
+  };
+
   /** Replace every item of `toWeekday` with a copy of `fromWeekday`'s items. */
   const copyDay = async (
     planId: string,
     fromWeekday: number,
     toWeekday: number,
   ): Promise<MutationResult> => {
-    const source = itemsFor(planId).filter((i) => i.weekday === fromWeekday);
-    await supabase
-      .from('meal_plan_items')
-      .delete()
-      .eq('plan_id', planId)
-      .eq('weekday', toWeekday);
-    if (source.length) {
-      const { error } = await supabase.from('meal_plan_items').insert(
-        source.map(({ id, created_at, ...rest }) => ({ ...rest, weekday: toWeekday })),
-      );
-      if (error) {
-        await refetch();
-        return { success: false, error: toUserMessage(error) };
-      }
-    }
+    const error = await replaceDay(planId, fromWeekday, toWeekday);
     await refetch();
-    return { success: true };
+    return error ? { success: false, error: toUserMessage(error) } : { success: true };
   };
 
   /** Copy one weekday onto all other 6, replacing whatever was there. */
@@ -193,26 +231,12 @@ export const useMealPlanBuilder = () => {
     planId: string,
     fromWeekday: number,
   ): Promise<MutationResult> => {
-    const source = itemsFor(planId).filter((i) => i.weekday === fromWeekday);
     const targets = WEEKDAYS.filter((wd) => wd !== fromWeekday);
     for (const wd of targets) {
-      const { error: deleteError } = await supabase
-        .from('meal_plan_items')
-        .delete()
-        .eq('plan_id', planId)
-        .eq('weekday', wd);
-      if (deleteError) {
+      const error = await replaceDay(planId, fromWeekday, wd);
+      if (error) {
         await refetch();
-        return { success: false, error: toUserMessage(deleteError) };
-      }
-      if (source.length) {
-        const { error: insertError } = await supabase.from('meal_plan_items').insert(
-          source.map(({ id, created_at, ...rest }) => ({ ...rest, weekday: wd })),
-        );
-        if (insertError) {
-          await refetch();
-          return { success: false, error: toUserMessage(insertError) };
-        }
+        return { success: false, error: toUserMessage(error) };
       }
     }
     await refetch();

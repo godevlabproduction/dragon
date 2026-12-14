@@ -321,7 +321,7 @@ const ClientDetailPage = () => {
     if (!selectedProgram || !coachId) return;
     setBusy('program');
     setActionError(null);
-    const result = await assignProgram(id, selectedProgram, coachId);
+    const result = await assignProgram(id, selectedProgram);
     setBusy(null);
     if (result.success) {
       setSelectedProgram('');
@@ -451,7 +451,7 @@ const ClientDetailPage = () => {
         </div>
         <Button
           leftIcon={<MessageCircle size={16} />}
-          onClick={() => navigate(`/messages?client=${id}`)}
+          onClick={() => navigate(`/inbox?client=${id}`)}
         >
           Прати порака
         </Button>

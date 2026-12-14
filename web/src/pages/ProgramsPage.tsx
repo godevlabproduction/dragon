@@ -68,6 +68,9 @@ import {
   updateProgram,
   updateWorkout,
   updateWorkoutExercise,
+  deleteWorkout,
+  isProgramAssigned,
+  followGeneralValues,
   type Difficulty,
   type Exercise,
   type NewProgramInput,
@@ -637,6 +640,7 @@ const ProgramsPage = () => {
   const [renaming, setRenaming] = useState(false);
   const [duplicatingWorkoutId, setDuplicatingWorkoutId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<{
+    title?: string;
     message: string;
     onConfirm: () => void;
   } | null>(null);
@@ -655,6 +659,12 @@ const ProgramsPage = () => {
     for (const w of week) for (const d of w.day_numbers ?? []) map.set(d, w);
     return map;
   }, [week]);
+
+  // Not on any day, so the grid can't show them · listed under it instead.
+  const unplacedWorkouts = useMemo(
+    () => week.filter((w) => !w.day_numbers?.length),
+    [week],
+  );
 
   const muscleGroups = useMemo(() => {
     const set = new Set<string>();
@@ -705,13 +715,17 @@ const ProgramsPage = () => {
   const doDeleteProgram = async (program: Program) => {
     const res = await deleteProgram(program.id);
     if (!res.success) return toast.error(res.error ?? 'Не успеа бришењето.');
+    if (res.error) toast.error(res.error);
     if (selectedId === program.id) setSelectedId(null);
     await loadPrograms();
   };
 
-  const handleDeleteProgram = (program: Program) => {
+  const handleDeleteProgram = async (program: Program) => {
+    const assigned = await isProgramAssigned(program.id);
     setConfirmState({
-      message: `Избриши ја програмата „${program.name}“ и сите нејзини тренинзи?`,
+      message: assigned
+        ? `„${program.name}“ е доделена на клиент. Ако ја избришеш, ќе исчезне и од неговиот распоред, од оваа недела натаму.`
+        : `Избриши ја програмата „${program.name}“ и сите нејзини тренинзи?`,
       onConfirm: () => void doDeleteProgram(program),
     });
   };
@@ -771,6 +785,20 @@ const ProgramsPage = () => {
     setRenameModal({ ...res.workout, workout_exercises: workout.workout_exercises });
   };
 
+  const handleDeleteWorkout = (workout: WorkoutWithExercises) => {
+    setConfirmState({
+      title: 'Избриши тренинг',
+      message: `Избриши го тренингот „${workout.name}“?`,
+      onConfirm: () => {
+        void (async () => {
+          const res = await deleteWorkout(workout.id);
+          if (!res.success) return toast.error(res.error ?? 'Не успеа бришењето.');
+          if (selectedId) await loadWeek(selectedId);
+        })();
+      },
+    });
+  };
+
   const handleSaveRename = async (name: string) => {
     if (!renameModal || !selectedId) return;
     const trimmed = name.trim();
@@ -804,25 +832,31 @@ const ProgramsPage = () => {
     void dropExerciseOnDay(dayNumber, exercise);
   };
 
-  const handleSaveExercise = (id: string, sets: number, reps: string) => {
+  const handleSaveExercise = async (id: string, sets: number, reps: string) => {
+    const target = week
+      .flatMap((w) => w.workout_exercises)
+      .find((we) => we.id === id);
+    const setDetails = target ? followGeneralValues(target, sets, reps) : null;
     // optimistic local update
     setWeek((prev) =>
       prev.map((w) => ({
         ...w,
         workout_exercises: w.workout_exercises.map((we) =>
-          we.id === id ? { ...we, sets, reps } : we,
+          we.id === id ? { ...we, sets, reps, set_details: setDetails } : we,
         ),
       })),
     );
-    const target = week
-      .flatMap((w) => w.workout_exercises)
-      .find((we) => we.id === id);
-    void updateWorkoutExercise(id, {
+    const res = await updateWorkoutExercise(id, {
       sets,
       reps,
       rest_seconds: target?.rest_seconds ?? 60,
       notes: target?.notes ?? null,
+      set_details: setDetails,
     });
+    if (!res.success) {
+      toast.error(res.error ?? 'Не успеа зачувувањето.');
+      if (selectedId) await loadWeek(selectedId);
+    }
   };
 
   /**
@@ -1004,7 +1038,7 @@ const ProgramsPage = () => {
                                   key={d.day}
                                   day={d}
                                   workout={workoutByDay.get(d.day)}
-                                  onSave={handleSaveExercise}
+                                  onSave={(id, sets, reps) => void handleSaveExercise(id, sets, reps)}
                                   onRemove={handleRemoveExercise}
                                   onMove={handleMoveExercise}
                                   onAdd={(day) => setPicker({ open: true, day })}
@@ -1016,6 +1050,30 @@ const ProgramsPage = () => {
                               ))}
                             </div>
                           ),
+                        )}
+                        {unplacedWorkouts.length > 0 && (
+                          <div className="pb-unplaced">
+                            <span className="pb-day__name">Тренинзи без ден</span>
+                            <p className="pb-unplaced__hint">
+                              Кога ќе ја доделиш програмата, овие одат на првите слободни денови.
+                            </p>
+                            {unplacedWorkouts.map((w) => (
+                              <div key={w.id} className="pb-unplaced__row">
+                                <span>{w.name}</span>
+                                <div className="pb-day__headActions">
+                                  <Button size="sm" variant="secondary" onClick={() => setDaysModal(w)}>
+                                    Избери ден
+                                  </Button>
+                                  <IconButton size="sm" aria-label="Преименувај тренинг" title="Преименувај" onClick={() => setRenameModal(w)}>
+                                    <Pencil size={12} />
+                                  </IconButton>
+                                  <IconButton size="sm" aria-label="Избриши тренинг" title="Избриши" onClick={() => handleDeleteWorkout(w)}>
+                                    <Trash2 size={12} />
+                                  </IconButton>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </>
                     )}
@@ -1111,7 +1169,7 @@ const ProgramsPage = () => {
 
       <ConfirmDialog
         open={confirmState != null}
-        title="Избриши програма"
+        title={confirmState?.title ?? 'Избриши програма'}
         message={confirmState?.message}
         onConfirm={() => {
           const c = confirmState;

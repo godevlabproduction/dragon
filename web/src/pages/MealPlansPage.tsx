@@ -1498,6 +1498,7 @@ const MealPlansPage = () => {
         fat_g: meal.fat_g,
         prep_notes: meal.prep_notes,
         image_url: meal.image_url,
+        components: meal.components,
       });
       if (!res.success) toast.error(res.error ?? 'Не успеа додавањето.');
       return;

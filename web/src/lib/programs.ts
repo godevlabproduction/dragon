@@ -11,6 +11,7 @@
 
 import { supabase } from '../services/supabase';
 import { toUserMessage } from './errors';
+import { localDateString } from './clients';
 
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
 
@@ -60,8 +61,35 @@ export interface WorkoutExercise {
   reps: string;
   rest_seconds: number;
   notes: string | null;
+  /** Optional per-set targets, set in the mobile app · the client sees these. */
+  set_details?: SetDetail[] | null;
   exercise?: Exercise | null;
 }
+
+export interface SetDetail {
+  set: number;
+  weight_kg: number | null;
+  reps: string | null;
+  rest_seconds: number | null;
+}
+
+/**
+ * Per-set targets after the general sets/reps changed. Sets that still carried
+ * the old general value follow it; sets the coach set apart keep their own.
+ */
+export const followGeneralValues = (
+  we: WorkoutExercise,
+  sets: number,
+  reps: string,
+): SetDetail[] | null => {
+  const current = we.set_details;
+  if (!current?.length) return null;
+  return Array.from({ length: sets }, (_, i) => {
+    const row = current[i];
+    if (!row) return { set: i + 1, weight_kg: null, reps, rest_seconds: we.rest_seconds };
+    return row.reps === we.reps ? { ...row, reps } : row;
+  });
+};
 
 export interface WorkoutWithExercises extends Workout {
   workout_exercises: WorkoutExercise[];
@@ -138,9 +166,43 @@ export async function updateProgram(
   return { success: !error, error: toUserMessage(error) };
 }
 
+/** Whether any client has this program this week or later. */
+export async function isProgramAssigned(id: string): Promise<boolean> {
+  const { count } = await supabase
+    .from('weekly_plans')
+    .select('id', { count: 'exact', head: true })
+    .eq('program_id', id)
+    .gte('end_date', localDateString(new Date()));
+  return (count ?? 0) > 0;
+}
+
 export async function deleteProgram(id: string): Promise<MutationResult> {
+  // Deleting the program only detaches the clients' weeks (program_id → null),
+  // so they would keep training it. Remember them first, then clear this week
+  // and the ones ahead; past weeks stay as history.
+  const { data: openPlans, error: plansError } = await supabase
+    .from('weekly_plans')
+    .select('id')
+    .eq('program_id', id)
+    .gte('end_date', localDateString(new Date()));
+  if (plansError) return { success: false, error: toUserMessage(plansError) };
+
   const { error } = await supabase.from('programs').delete().eq('id', id);
-  return { success: !error, error: toUserMessage(error) };
+  if (error) return { success: false, error: toUserMessage(error) };
+
+  if (openPlans?.length) {
+    const { error: clearError } = await supabase
+      .from('weekly_plans')
+      .delete()
+      .in('id', openPlans.map((p) => p.id));
+    if (clearError) {
+      return {
+        success: true,
+        error: 'Програмата е избришана, но кај некои клиенти остана во распоредот.',
+      };
+    }
+  }
+  return { success: true };
 }
 
 /**
@@ -207,6 +269,7 @@ export async function duplicateProgram(
           reps: we.reps,
           rest_seconds: we.rest_seconds,
           notes: we.notes,
+          set_details: we.set_details ?? null,
         })),
       );
       if (exErr) {
@@ -382,6 +445,7 @@ export async function duplicateWorkout(
         reps: we.reps,
         rest_seconds: we.rest_seconds,
         notes: we.notes,
+          set_details: we.set_details ?? null,
       })),
     );
     if (exErr) {
@@ -427,6 +491,7 @@ export interface WorkoutExerciseFields {
   reps: string;
   rest_seconds: number;
   notes?: string | null;
+  set_details?: SetDetail[] | null;
 }
 
 export async function addWorkoutExercise(
@@ -458,6 +523,7 @@ export async function updateWorkoutExercise(
       reps: fields.reps.trim(),
       rest_seconds: fields.rest_seconds,
       notes: fields.notes?.trim() || null,
+      ...(fields.set_details !== undefined ? { set_details: fields.set_details } : {}),
     })
     .eq('id', id);
   return { success: !error, error: toUserMessage(error) };

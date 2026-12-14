@@ -66,6 +66,19 @@ export interface ConversationSummary {
   lastMessage: string | null;
 }
 
+/** One line for the conversation list · media without text gets a name. */
+const messagePreview = (
+  m: { content: string | null; image_url: string | null; media_type: string | null; card: unknown } | undefined
+): string | null => {
+  if (!m) return null;
+  if (m.content?.trim()) return m.content;
+  if (m.card) return 'Споделена картичка';
+  if (m.media_type === 'audio') return 'Гласовна порака';
+  if (m.media_type === 'video') return 'Видео';
+  if (m.media_type === 'image' || m.image_url) return 'Фотографија';
+  return null;
+};
+
 /**
  * Every conversation owned by the signed-in coach, newest first, enriched
  * with the client's name/avatar and a preview of the last message.
@@ -83,8 +96,13 @@ export const useConversations = () => {
       setError(null);
       const { data: convs, error: convError } = await supabase
         .from('conversations')
-        .select('id, user_id, trainer_id, last_message_at, unread_count_trainer')
+        .select(
+          'id, user_id, trainer_id, last_message_at, unread_count_trainer, messages(content, image_url, media_type, card)'
+        )
         .eq('trainer_id', coachId)
+        // Only the last message of each conversation, for the preview line.
+        .order('created_at', { referencedTable: 'messages', ascending: false })
+        .limit(1, { referencedTable: 'messages' })
         .order('last_message_at', { ascending: false, nullsFirst: false });
 
       if (convError) throw convError;
@@ -95,33 +113,23 @@ export const useConversations = () => {
       }
 
       const userIds = rows.map((c) => c.user_id);
-      const convIds = rows.map((c) => c.id);
-      const [{ data: profiles }, { data: lastMessages }] = await Promise.all([
-        supabase.from('profiles').select('id, full_name, username, avatar_url').in('id', userIds),
-        supabase
-          .from('messages')
-          .select('conversation_id, content, created_at')
-          .in('conversation_id', convIds)
-          .order('created_at', { ascending: false })
-          .limit(300),
-      ]);
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, full_name, username, avatar_url')
+        .in('id', userIds);
 
       const profileById = new Map(
         (profiles ?? []).map((p: any) => [p.id, p as { full_name: string | null; username: string; avatar_url: string | null }])
       );
-      const lastByConv = new Map<string, string>();
-      (lastMessages ?? []).forEach((m: any) => {
-        if (!lastByConv.has(m.conversation_id)) lastByConv.set(m.conversation_id, m.content);
-      });
 
       setConversations(
-        rows.map((c) => {
+        rows.map(({ messages, ...c }) => {
           const p = profileById.get(c.user_id);
           return {
             ...c,
             clientName: p?.full_name || p?.username || 'Клиент',
             clientAvatar: p?.avatar_url ?? null,
-            lastMessage: lastByConv.get(c.id) ?? null,
+            lastMessage: messagePreview(messages?.[0]),
           };
         })
       );
@@ -217,14 +225,16 @@ export const useThread = (conversationId: string | null) => {
         .from('messages')
         .select(MESSAGE_COLUMNS)
         .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true })
+        // The newest 200, turned back to oldest-first for display. Asking for
+        // ascending order would return the first 200 ever sent.
+        .order('created_at', { ascending: false })
         .limit(200);
 
       if (!active) return;
       if (fetchError) {
         setError(toUserMessage(fetchError));
       } else {
-        setMessages((data ?? []) as ChatMessage[]);
+        setMessages(((data ?? []) as ChatMessage[]).reverse());
       }
       setLoading(false);
 

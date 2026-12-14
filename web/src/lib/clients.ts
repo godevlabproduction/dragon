@@ -185,64 +185,6 @@ const PHOTO_TYPE_LABELS_MK: Record<string, string> = {
 
 export const photoTypeLabel = (type: string): string => PHOTO_TYPE_LABELS_MK[type] || type;
 
-/**
- * Build the week's 7 workout_days rows from a program's workouts, honoring
- * each workout's own day_numbers (set via the ProgramsPage weekly grid)
- * instead of forcing a fixed Mon/Wed/Fri template. A workout placed on
- * several days (e.g. Грб/Бицепс run twice a week) claims every one of its
- * open days · the same workout_id ends up on more than one output row,
- * sharing one workout rather than duplicating it. Workouts without any
- * explicit day (or whose requested days all collided) fill whatever days
- * are still open, in order, so nothing gets silently dropped.
- */
-const buildWorkoutDayRows = (
-  workoutList: { id: string; day_numbers: number[] | null }[],
-  weeklyPlanId: string
-) => {
-  const assigned = new Map<number, { id: string }>();
-  const unplaced: { id: string }[] = [];
-  for (const w of workoutList) {
-    const validDays = [...new Set(w.day_numbers ?? [])].filter((d) => d >= 1 && d <= 7);
-    if (validDays.length === 0) {
-      unplaced.push(w);
-      continue;
-    }
-    let placedAny = false;
-    for (const day of validDays) {
-      if (!assigned.has(day)) {
-        assigned.set(day, w);
-        placedAny = true;
-      }
-    }
-    if (!placedAny) unplaced.push(w);
-  }
-  for (let day = 1; day <= 7 && unplaced.length; day++) {
-    if (!assigned.has(day)) assigned.set(day, unplaced.shift()!);
-  }
-
-  return Array.from({ length: 7 }, (_, index) => {
-    const dayNumber = index + 1;
-    const workout = assigned.get(dayNumber);
-    return {
-      weekly_plan_id: weeklyPlanId,
-      day_number: dayNumber,
-      day_name: DAYS_OF_WEEK_MK[index],
-      workout_id: workout?.id ?? null,
-      is_rest_day: !workout,
-    };
-  });
-};
-
-const DAYS_OF_WEEK_MK = [
-  'Понеделник',
-  'Вторник',
-  'Среда',
-  'Четврток',
-  'Петок',
-  'Сабота',
-  'Недела',
-];
-
 const PHOTOS_BUCKET = 'progress-photos';
 
 /* ------------------------------------------------------------------ *
@@ -287,13 +229,25 @@ export const useClients = () => {
 
       const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at')
+        .select(
+          'id, email, username, full_name, avatar_url, subscription_tier, is_trainer, created_at, workout_logs(completed_at)'
+        )
         .eq('is_trainer', false)
-        .order('full_name', { ascending: true });
+        // Only the newest finished workout per client. Reading all logs stops at
+        // 1000 rows and shows active clients as if they never trained.
+        .not('workout_logs.completed_at', 'is', null)
+        .order('full_name', { ascending: true })
+        .order('completed_at', { referencedTable: 'workout_logs', ascending: false })
+        .limit(1, { referencedTable: 'workout_logs' });
 
       if (profilesError) throw profilesError;
 
-      const list = (profiles ?? []) as Omit<ClientRow, 'hasProgram' | 'hasMealPlan'>[];
+      const lastWorkout: Record<string, string> = {};
+      const list = (profiles ?? []).map(({ workout_logs, ...profile }) => {
+        const completedAt = workout_logs?.[0]?.completed_at;
+        if (completedAt) lastWorkout[profile.id] = completedAt;
+        return profile;
+      }) as Omit<ClientRow, 'hasProgram' | 'hasMealPlan'>[];
       const ids = list.map((c) => c.id);
 
       if (ids.length === 0) {
@@ -303,13 +257,7 @@ export const useClients = () => {
 
       const { start } = currentWeekBounds();
 
-      const [logsRes, plansRes, mealRes] = await Promise.all([
-        supabase
-          .from('workout_logs')
-          .select('user_id, completed_at')
-          .in('user_id', ids)
-          .not('completed_at', 'is', null)
-          .order('completed_at', { ascending: false }),
+      const [plansRes, mealRes] = await Promise.all([
         supabase
           .from('weekly_plans')
           .select('user_id')
@@ -322,16 +270,8 @@ export const useClients = () => {
           .eq('is_active', true),
       ]);
 
-      if (logsRes.error) throw logsRes.error;
       if (plansRes.error) throw plansRes.error;
       if (mealRes.error) throw mealRes.error;
-
-      const lastWorkout: Record<string, string> = {};
-      (logsRes.data ?? []).forEach((row: { user_id: string; completed_at: string | null }) => {
-        if (row.completed_at && !lastWorkout[row.user_id]) {
-          lastWorkout[row.user_id] = row.completed_at;
-        }
-      });
 
       const withProgram = new Set((plansRes.data ?? []).map((r: { user_id: string }) => r.user_id));
       const withMeal = new Set((mealRes.data ?? []).map((r: { user_id: string }) => r.user_id));
@@ -685,11 +625,10 @@ interface Result {
  */
 export const assignProgram = async (
   clientId: string,
-  programId: string,
-  assignedBy: string
+  programId: string
 ): Promise<Result> => {
   try {
-    const { start: currentWeekStart, monday } = currentWeekBounds();
+    const { start: currentWeekStart } = currentWeekBounds();
 
     // Guard against assigning the same program twice while it's already
     // running · would otherwise create a second, indistinguishable set of
@@ -705,49 +644,14 @@ export const assignProgram = async (
     if (existingError) throw existingError;
     if (existing) return { success: false, error: 'Оваа програма веќе е доделена на клиентот.' };
 
-    const [{ data: workouts, error: workoutsError }, { data: program, error: programError }] =
-      await Promise.all([
-        supabase
-          .from('workouts')
-          .select('id, day_numbers')
-          .eq('program_id', programId)
-          .order('created_at', { ascending: true }),
-        supabase.from('programs').select('duration_weeks').eq('id', programId).single(),
-      ]);
-    if (workoutsError) throw workoutsError;
-    if (programError) throw programError;
-
-    const workoutList = (workouts ?? []) as { id: string; day_numbers: number[] | null }[];
-    const totalWeeks = Math.max(1, (program as { duration_weeks: number }).duration_weeks || 1);
-
-    // Assign every week of the program upfront, each repeating the same
-    // day/workout layout, so an N-week program shows all N weeks right
-    // away instead of only ever having week 1.
-    for (let week = 1; week <= totalWeeks; week++) {
-      const weekMonday = new Date(monday);
-      weekMonday.setDate(monday.getDate() + (week - 1) * 7);
-      const weekSunday = new Date(weekMonday);
-      weekSunday.setDate(weekMonday.getDate() + 6);
-
-      const { data: newPlan, error: planError } = await supabase
-        .from('weekly_plans')
-        .insert({
-          user_id: clientId,
-          program_id: programId,
-          week_number: week,
-          start_date: localDateString(weekMonday),
-          end_date: localDateString(weekSunday),
-          assigned_by: assignedBy,
-        })
-        .select('id')
-        .single();
-      if (planError) throw planError;
-
-      const dayRows = buildWorkoutDayRows(workoutList, (newPlan as { id: string }).id);
-
-      const { error: daysError } = await supabase.from('workout_days').insert(dayRows);
-      if (daysError) throw daysError;
-    }
+    // One transaction in the database (same call as the mobile app): either all
+    // weeks of the program are created or none are.
+    const { error: assignError } = await supabase.rpc('assign_program_to_client', {
+      p_client_id: clientId,
+      p_program_id: programId,
+      p_week_start: currentWeekStart,
+    });
+    if (assignError) throw assignError;
 
     return { success: true };
   } catch (err) {

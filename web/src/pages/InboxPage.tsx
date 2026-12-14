@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   MessageCircle,
   Send,
@@ -160,6 +161,21 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation.id, owned]);
 
+  // A message that arrives while the thread is open is read right away · unless
+  // the coach is in another tab, then it counts once they come back.
+  const lastMessage = messages[messages.length - 1];
+  const unseenId =
+    lastMessage && lastMessage.sender_id !== coachId && !lastMessage.read_at ? lastMessage.id : null;
+  useEffect(() => {
+    if (!owned || !unseenId) return;
+    const markIfVisible = () => {
+      if (document.visibilityState === 'visible') void markRead();
+    };
+    markIfVisible();
+    document.addEventListener('visibilitychange', markIfVisible);
+    return () => document.removeEventListener('visibilitychange', markIfVisible);
+  }, [owned, unseenId, markRead]);
+
   // Keep the view pinned to the newest message.
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -171,6 +187,7 @@ const ThreadPane = ({ conversation }: { conversation: ConversationSummary }) => 
     setSending(true);
     const res = await send(text);
     if (res.success) setDraft('');
+    else toast.error(res.error ?? 'Праќањето не успеа.');
     setSending(false);
   };
 
@@ -326,6 +343,14 @@ const InboxPage = () => {
   const { conversations, loading } = useConversations();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  // "/inbox?client=<id>" opens that client's thread (from the client page).
+  const [searchParams] = useSearchParams();
+  const clientParam = searchParams.get('client');
+  const clientConversationId = conversations.find((c) => c.user_id === clientParam)?.id ?? null;
+  useEffect(() => {
+    if (clientConversationId) setSelectedId(clientConversationId);
+  }, [clientConversationId]);
+
   const selected = useMemo(
     () => conversations.find((c) => c.id === selectedId) ?? null,
     [conversations, selectedId]
@@ -378,7 +403,11 @@ const InboxPage = () => {
           <ThreadPane key={selected.id} conversation={selected} />
         ) : (
           <section className="inbox__thread">
-            <div className="inbox__placeholder">Избери разговор за да започнеш.</div>
+            <div className="inbox__placeholder">
+              {clientParam && !loading && !clientConversationId
+                ? 'Овој клиент сè уште нема започнато разговор.'
+                : 'Избери разговор за да започнеш.'}
+            </div>
           </section>
         )}
       </div>
