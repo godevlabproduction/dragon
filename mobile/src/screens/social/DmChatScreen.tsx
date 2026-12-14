@@ -92,6 +92,14 @@ const DmChatContent: React.FC = () => {
     []
   );
 
+  // The list gets shorter when the keyboard or the reply bar opens · keep the
+  // newest message in view unless the user is reading older ones.
+  const handleListLayout = React.useCallback(() => {
+    if (!nearBottomRef.current) return;
+    // The size settles in two steps on Android · scroll after the last one.
+    setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 100);
+  }, []);
+
   useEffect(() => {
     if (!tailId || prevTailIdRef.current === tailId) return;
     const isFirst = prevTailIdRef.current === null;
@@ -303,7 +311,10 @@ const DmChatContent: React.FC = () => {
           keyExtractor={item => item.item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
+          onLayout={handleListLayout}
           onScroll={handleScroll}
+          onScrollEndDrag={handleScroll}
+          onMomentumScrollEnd={handleScroll}
           scrollEventThrottle={100}
           onStartReached={handleLoadOlder}
           onStartReachedThreshold={0.2}
