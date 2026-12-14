@@ -108,6 +108,16 @@ const MessageRowInner: React.FC<MessageRowProps> = ({
   // a share card would just add clutter to an already-rich bubble.
   const messageUrl = item.content && !item.media_url && !item.card ? firstUrl(item.content) : null;
 
+  // The card is translucent with light text · on the solid blue of an own
+  // bubble it needs an opaque backing to stay readable.
+  const shareCard = item.card ? (
+    <View style={isOwn ? styles.cardBackingOwn : undefined}>
+      <View style={isOwn ? styles.cardInsetOwn : undefined}>
+        <ShareCardView card={item.card} />
+      </View>
+    </View>
+  ) : null;
+
   const handlePress = () => {
     if (!onDoubleTapReact) return;
     const now = Date.now();
@@ -189,10 +199,10 @@ const MessageRowInner: React.FC<MessageRowProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Отвори детали за картичката"
               >
-                <ShareCardView card={item.card} />
+                {shareCard}
               </TouchableOpacity>
             ) : (
-              <ShareCardView card={item.card} />
+              shareCard
             )
           ) : null}
           <Text style={[styles.time, isOwn ? styles.timeOwn : styles.timeOther]}>
@@ -322,6 +332,13 @@ const makeStyles = (c: AppColors) =>
       backgroundColor: c.primary,
       borderBottomRightRadius: 6,
     },
+    cardBackingOwn: {
+      backgroundColor: c.surfaceOpaque,
+      borderRadius: 16,
+      marginTop: SPACING.sm,
+    },
+    // Cancels the card's own top margin, now carried by the backing.
+    cardInsetOwn: { marginTop: -SPACING.sm },
     bubbleOther: {
       backgroundColor: c.surfaceHigh,
       borderWidth: 1,

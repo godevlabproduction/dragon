@@ -81,7 +81,16 @@ interface SetLog {
    * completed one.
    */
   done: boolean;
+  /** The client changed the pre-filled reps or weight of this set themselves. */
+  touched?: boolean;
 }
+
+/** A set worth keeping: confirmed, or entered by the client but not confirmed yet. */
+const isLoggedSet = (s: SetLog) => s.done || (!!s.touched && s.reps > 0);
+
+/** Write one value into a set · only a real change counts as the client's own entry. */
+const withSetValue = (s: SetLog, field: 'weight_kg' | 'reps', value: number): SetLog =>
+  s[field] === value ? s : { ...s, [field]: value, touched: true };
 
 interface SummaryPr {
   exercise_name: string;
@@ -410,7 +419,7 @@ const WorkoutExecutionScreen: React.FC = () => {
   // navigation 'beforeRemove' listener.
   const [exitConfirm, setExitConfirm] = useState(false);
   const hasLoggedData = React.useMemo(
-    () => Object.values(exerciseLogs).some((sets) => sets.some((set) => set.done)),
+    () => Object.values(exerciseLogs).some((sets) => sets.some(isLoggedSet)),
     [exerciseLogs]
   );
   const sessionDirty =
@@ -715,13 +724,13 @@ const WorkoutExecutionScreen: React.FC = () => {
       if (!updated[exerciseId]) return prev;
 
       updated[exerciseId] = updated[exerciseId].map((s, i) =>
-        i === setIndex ? { ...s, [field]: parseFloat(value) || 0 } : s
+        i === setIndex ? withSetValue(s, field, parseFloat(value) || 0) : s
       );
       return updated;
     });
   };
 
-  /** Explicitly confirm a set as done · the only thing that should ever flip this flag. */
+  /** Confirm a set as done · besides this, only finishing the workout flips the flag. */
   const markSetDone = (exerciseId: string, setIndex: number) => {
     setExerciseLogs((prev) => {
       const sets = prev[exerciseId];
@@ -733,25 +742,34 @@ const WorkoutExecutionScreen: React.FC = () => {
   };
 
   const handleComplete = async () => {
-    // An empty workout must not be saveable · require at least one set with
-    // logged reps or weight (fix: the old Alert path allowed saving nothing).
-    if (!hasLoggedData) {
-      toast.error('Забележете барем една серија пред да завршите.');
-      return;
-    }
-
     // A value still being typed counts too · the input may not have blurred.
     const typed = typedValue();
-    let finalLogs = exerciseLogs;
+    let enteredLogs = exerciseLogs;
     if (typed && currentWe) {
       commitEditing();
       const exerciseId = currentWe.exercise.id;
-      finalLogs = {
+      enteredLogs = {
         ...exerciseLogs,
         [exerciseId]: (exerciseLogs[exerciseId] ?? []).map((s, i) =>
-          i === currentSetIndex ? { ...s, [typed.field]: typed.value } : s
+          i === currentSetIndex ? withSetValue(s, typed.field, typed.value) : s
         ),
       };
+    }
+
+    // Finishing straight after entering a set, without "Следна серија", must
+    // not drop it · sets that only hold pre-filled values stay out.
+    const finalLogs: { [exerciseId: string]: SetLog[] } = {};
+    for (const [exerciseId, sets] of Object.entries(enteredLogs)) {
+      finalLogs[exerciseId] = sets.map(({ touched, ...s }) => ({
+        ...s,
+        done: isLoggedSet({ ...s, touched }),
+      }));
+    }
+
+    // An empty workout must not be saveable · require at least one logged set.
+    if (!Object.values(finalLogs).some((sets) => sets.some((s) => s.done))) {
+      toast.error('Забележете барем една серија пред да завршите.');
+      return;
     }
 
     saveWorkoutLog(finalLogs);
@@ -1064,7 +1082,7 @@ const WorkoutExecutionScreen: React.FC = () => {
     const logs = exerciseLogs[currentWe.exercise.id] ?? [];
     const trimmedHasData =
       clamped < currentWe.sets &&
-      logs.slice(clamped).some((s) => s.done);
+      logs.slice(clamped).some(isLoggedSet);
     if (trimmedHasData) {
       setTrimConfirm({
         weId: currentWe.id,
@@ -1108,7 +1126,7 @@ const WorkoutExecutionScreen: React.FC = () => {
     if (!currentWe) return;
     hapticSelect();
     const logs = exerciseLogs[currentWe.exercise.id] ?? [];
-    if (logs.some((s) => s.done)) {
+    if (logs.some(isLoggedSet)) {
       setRemoveConfirm({
         weId: currentWe.id,
         exerciseId: currentWe.exercise.id,

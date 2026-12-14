@@ -207,8 +207,8 @@ const ProgressContent: React.FC = () => {
           <Skeleton width={230} height={13} style={{ marginTop: SPACING.sm }} />
         </View>
         <View style={styles.bentoGrid}>
-          <Skeleton height={110} radius={12} style={{ flex: 1, marginRight: 12 }} />
-          <Skeleton height={110} radius={12} style={{ flex: 1, marginRight: 12 }} />
+          <Skeleton height={110} radius={12} style={{ flex: 1 }} />
+          <Skeleton height={110} radius={12} style={{ flex: 1 }} />
         </View>
         <Skeleton height={280} radius={12} style={{ marginBottom: SPACING.md }} />
         <Skeleton height={150} radius={12} style={{ marginBottom: SPACING.md }} />
@@ -354,7 +354,9 @@ const ProgressContent: React.FC = () => {
           />
         ) : (
           <View style={styles.chartEmpty}>
-            <Text style={styles.chartEmptyText}>Допри за да внесеш прво мерење на тежина.</Text>
+            <Text style={styles.chartEmptyText}>
+              {latestEntry ? 'Нема мерења во овој период.' : 'Допри за да внесеш прво мерење на тежина.'}
+            </Text>
           </View>
         )}
       </TouchableOpacity>
@@ -533,6 +535,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   bentoGrid: {
     flexDirection: 'row',
+    gap: 12,
     marginBottom: 16,
   },
   bentoCard: {
@@ -542,7 +545,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderColor: c.border,
     borderRadius: 12,
     padding: 16,
-    marginRight: 12,
   },
   historyRow: {
     flexDirection: 'row',

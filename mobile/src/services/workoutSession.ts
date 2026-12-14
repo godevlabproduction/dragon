@@ -19,6 +19,8 @@ export interface SavedSetLog {
   reps: number;
   /** True only once the client explicitly confirmed this set. */
   done: boolean;
+  /** The client changed the pre-filled values of this set themselves. */
+  touched?: boolean;
 }
 
 export interface SavedWorkoutSession {

@@ -200,8 +200,8 @@ const TrainerDashboardContent: React.FC = () => {
         <Skeleton width={150} height={30} />
         <Skeleton width={200} height={13} style={{ marginTop: SPACING.xs, marginBottom: 20 }} />
         <View style={styles.statRow}>
-          <Skeleton height={96} radius={24} style={{ flex: 1, marginRight: 12 }} />
-          <Skeleton height={96} radius={24} style={{ flex: 1, marginRight: 12 }} />
+          <Skeleton height={96} radius={24} style={{ flex: 1 }} />
+          <Skeleton height={96} radius={24} style={{ flex: 1 }} />
         </View>
         <Skeleton height={110} radius={24} style={{ marginBottom: SPACING.lg }} />
         <Skeleton width={170} height={18} style={{ marginBottom: 12 }} />
@@ -326,6 +326,7 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
   },
   statRow: {
     flexDirection: 'row',
+    gap: 12,
     marginBottom: SPACING.md,
   },
   statCard: {
@@ -335,7 +336,6 @@ const makeStyles = (c: AppColors) => StyleSheet.create({
     borderWidth: 1,
     borderColor: c.border,
     padding: SPACING.md,
-    marginRight: 12,
   },
   statValue: {
     fontSize: 28,
