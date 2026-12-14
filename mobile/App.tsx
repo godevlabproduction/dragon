@@ -14,7 +14,7 @@ import {
 
 import { ThemeProvider } from './src/theme/ThemeContext';
 import { ThemedStatusBar } from './src/theme/ThemedStatusBar';
-import { AuthProvider } from './src/contexts/AuthContext';
+import { AuthProvider, useAuthContext } from './src/contexts/AuthContext';
 import { SubscriptionProvider } from './src/contexts/SubscriptionContext';
 import { OfflineProvider } from './src/contexts/OfflineContext';
 import { ToastProvider } from './src/components/common/Toast';
@@ -26,6 +26,7 @@ import { ForceUpdateGate } from './src/components/ForceUpdateGate';
 import {
   registerForPushNotifications,
   scheduleDailyReminders,
+  cancelDailyReminders,
   setupNotificationListeners,
   routeFromNotification,
 } from './src/services/notifications';
@@ -39,6 +40,35 @@ initSentry();
 // Unhandled promise rejections warn instead of crashing (Hermes-guarded).
 installUnhandledRejectionHandler();
 
+/**
+ * Registers this phone for the signed-in account. Runs on every sign-in, not
+ * only at app start: a first-time user signs in after the app is already open.
+ */
+const PushRegistration = () => {
+  const { user, profile, loading, isGuest } = useAuthContext();
+  const userId = isGuest ? null : user?.id ?? null;
+  const profileId = profile?.id;
+  const isTrainer = Boolean(profile?.is_trainer);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!userId) {
+      void cancelDailyReminders();
+      return;
+    }
+    if (profileId !== userId) return;
+
+    void (async () => {
+      await registerForPushNotifications();
+      // "Start today's workout" and "log your meals" are for clients only.
+      if (isTrainer) await cancelDailyReminders();
+      else await scheduleDailyReminders();
+    })();
+  }, [userId, profileId, isTrainer, loading]);
+
+  return null;
+};
+
 const App = () => {
   const [fontsLoaded] = useFonts({
     Montserrat_600SemiBold, Montserrat_700Bold, Montserrat_800ExtraBold,
@@ -46,19 +76,6 @@ const App = () => {
   });
 
   useEffect(() => {
-    const initNotifications = async () => {
-      try {
-        await registerForPushNotifications();
-        await scheduleDailyReminders();
-        console.log('✅ Push notifications registered');
-      } catch (error) {
-        // Expected in Expo Go (remote push needs a dev build) · keep it quiet
-        console.log('ℹ️ Push notifications unavailable:', (error as any)?.message || error);
-      }
-    };
-
-    initNotifications();
-
     // Tapping a push routes to the right screen once navigation is ready.
     const cleanup = setupNotificationListeners(undefined, response => {
       const data = response.notification.request.content.data as Record<string, any>;
@@ -78,6 +95,7 @@ const App = () => {
       <ThemeProvider>
       <SafeAreaProvider>
         <AuthProvider>
+        <PushRegistration />
         <SubscriptionProvider>
           <OfflineProvider>
             <ToastProvider>

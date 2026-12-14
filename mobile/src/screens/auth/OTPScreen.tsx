@@ -60,17 +60,32 @@ const OTPScreen: React.FC = () => {
     return () => clearInterval(t);
   }, [resendCooldown]);
 
-  const handleCodeChange = (text: string, index: number) => {
+  const handleCodeChange = (rawText: string, index: number) => {
+    let text = rawText.replace(/\D/g, '');
+    if (rawText && !text) return;
+    // Typing into an already filled box · keep only the new digit.
+    if (text.length === 2 && code[index] && text.includes(code[index])) {
+      text = text.replace(code[index], '');
+    }
+
     if (text.length > 1) {
-      // Handle paste
+      // Paste or SMS/e-mail autofill · a whole code always starts at box one.
       const pastedCode = text.slice(0, 6).split('');
+      const start = pastedCode.length === 6 ? 0 : index;
       const newCode = [...code];
       pastedCode.forEach((char, i) => {
-        if (index + i < 6) {
-          newCode[index + i] = char;
+        if (start + i < 6) {
+          newCode[start + i] = char;
         }
       });
       setCode(newCode);
+
+      const fullCode = newCode.join('');
+      if (fullCode.length === 6) {
+        inputRefs.current[index]?.blur();
+        handleVerify(fullCode);
+        return;
+      }
 
       // Focus last filled input or verify if complete
       const lastFilledIndex = Math.min(index + pastedCode.length - 1, 5);
@@ -204,7 +219,9 @@ const OTPScreen: React.FC = () => {
             onChangeText={(text) => handleCodeChange(text, index)}
             onKeyPress={({ nativeEvent: { key } }) => handleKeyPress(key, index)}
             keyboardType="number-pad"
-            maxLength={1}
+            maxLength={6}
+            textContentType="oneTimeCode"
+            autoComplete="one-time-code"
             selectTextOnFocus
             autoFocus={index === 0}
           />

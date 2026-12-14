@@ -53,7 +53,8 @@ export const useNotifications = () => {
     if (!user) return;
 
     channelRef.current = supabase
-      .channel(`notifications:${user.id}`)
+      // Several screens use this hook at once · each needs its own channel.
+      .channel(`notifications:${user.id}:${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
         {
@@ -67,13 +68,15 @@ export const useNotifications = () => {
       .subscribe();
 
     return () => {
-      channelRef.current?.unsubscribe();
+      if (channelRef.current) supabase.removeChannel(channelRef.current);
+      channelRef.current = null;
     };
   }, [user?.id, fetchNotifications]);
 
+  // No check on the local count: the screen calls this as it opens, before the
+  // list has loaded. Rows keep their highlight until the next visit.
   const markAllRead = async () => {
-    if (!user || unreadCount === 0) return;
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    if (!user) return;
     setUnreadCount(0);
     const { error } = await supabase
       .from('notifications')

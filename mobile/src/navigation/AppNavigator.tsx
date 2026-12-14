@@ -81,7 +81,9 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 // particular "ProgramDetail" (screens/trainer/ProgramDetailScreen) is
 // used unguarded by both the trainer's edit flow AND the client's own
 // MyProgramsScreen self-managed-plan flow, so it is deliberately NOT
-// wrapped here.
+// wrapped here. The same goes for WorkoutForm, ExercisePicker and
+// WorkoutExerciseForm, which ProgramDetail opens for the client's own plan;
+// RLS decides which programs each of them may write to.
 const requireTrainer = <P extends object>(Component: React.ComponentType<P>): React.FC<P> => {
   const Guarded: React.FC<P> = (props) => {
     const { profile } = useAuthContext();
@@ -101,6 +103,17 @@ const requireTrainer = <P extends object>(Component: React.ComponentType<P>): Re
   };
   return Guarded;
 };
+
+// Created once. Wrapping inside the render would give every screen a new
+// component type on each profile update and reset whatever was typed in it.
+const GuardedTrainerClientsScreen = requireTrainer(TrainerClientsScreen);
+const GuardedTrainerClientDetailScreen = requireTrainer(TrainerClientDetailScreen);
+const GuardedGroupManageScreen = requireTrainer(GroupManageScreen);
+const GuardedExerciseFormScreen = requireTrainer(ExerciseFormScreen);
+const GuardedMealPlanItemFormScreen = requireTrainer(MealPlanItemFormScreen);
+const GuardedAssignMealPlanScreen = requireTrainer(AssignMealPlanScreen);
+const GuardedProgramFormScreen = requireTrainer(ProgramFormScreen);
+const GuardedMealTemplateFormScreen = requireTrainer(MealTemplateFormScreen);
 
 const AppNavigator: React.FC = () => {
   const { user, profile, loading } = useAuthContext();
@@ -128,14 +141,14 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="WorkoutHistory" component={WorkoutHistoryScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} />
             <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
-            <Stack.Screen name="TrainerClients" component={requireTrainer(TrainerClientsScreen)} />
-            <Stack.Screen name="TrainerClientDetail" component={requireTrainer(TrainerClientDetailScreen)} />
+            <Stack.Screen name="TrainerClients" component={GuardedTrainerClientsScreen} />
+            <Stack.Screen name="TrainerClientDetail" component={GuardedTrainerClientDetailScreen} />
             <Stack.Screen name="ProgramDetail" component={ProgramDetailScreen} />
             <Stack.Screen name="AssignedProgramDetail" component={AssignedProgramDetailScreen} />
             <Stack.Screen name="WeightSettings" component={WeightSettingsScreen} />
             <Stack.Screen name="WeightDetail" component={WeightDetailScreen} />
             <Stack.Screen name="Group" component={GroupScreen} />
-            <Stack.Screen name="GroupManage" component={requireTrainer(GroupManageScreen)} />
+            <Stack.Screen name="GroupManage" component={GuardedGroupManageScreen} />
             <Stack.Screen name="Comments" component={CommentsScreen} />
             <Stack.Screen name="Friends" component={FriendsScreen} />
             <Stack.Screen name="DmChat" component={DmChatScreen} />
@@ -147,7 +160,7 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="ProgressPhotos" component={ProgressPhotosScreen} />
             <Stack.Screen name="CardDetail" component={CardDetailScreen} />
             <Stack.Screen name="ShareCard" component={ShareCardScreen} />
-            <Stack.Screen name="ExercisePicker" component={requireTrainer(ExercisePickerScreen)} />
+            <Stack.Screen name="ExercisePicker" component={ExercisePickerScreen} />
             <Stack.Screen name="MealDetail" component={MealDetailScreen} />
             <Stack.Screen name="AddMeasurements" component={AddMeasurementsScreen} />
             <Stack.Screen name="GoalForm" component={GoalFormScreen} />
@@ -156,14 +169,14 @@ const AppNavigator: React.FC = () => {
             <Stack.Screen name="NutritionGoals" component={NutritionGoalsScreen} />
             <Stack.Screen name="WeeklyMealPlan" component={WeeklyMealPlanScreen} />
             <Stack.Screen name="PersonalData" component={PersonalDataScreen} />
-            <Stack.Screen name="ExerciseForm" component={requireTrainer(ExerciseFormScreen)} />
-            <Stack.Screen name="MealPlanItemForm" component={requireTrainer(MealPlanItemFormScreen)} />
-            <Stack.Screen name="AssignMealPlan" component={requireTrainer(AssignMealPlanScreen)} />
-            <Stack.Screen name="ProgramForm" component={requireTrainer(ProgramFormScreen)} />
-            <Stack.Screen name="WorkoutForm" component={requireTrainer(WorkoutFormScreen)} />
-            <Stack.Screen name="WorkoutExerciseForm" component={requireTrainer(WorkoutExerciseFormScreen)} />
+            <Stack.Screen name="ExerciseForm" component={GuardedExerciseFormScreen} />
+            <Stack.Screen name="MealPlanItemForm" component={GuardedMealPlanItemFormScreen} />
+            <Stack.Screen name="AssignMealPlan" component={GuardedAssignMealPlanScreen} />
+            <Stack.Screen name="ProgramForm" component={GuardedProgramFormScreen} />
+            <Stack.Screen name="WorkoutForm" component={WorkoutFormScreen} />
+            <Stack.Screen name="WorkoutExerciseForm" component={WorkoutExerciseFormScreen} />
             <Stack.Screen name="AdhocExercisePicker" component={AdhocExercisePickerScreen} />
-            <Stack.Screen name="MealTemplateForm" component={requireTrainer(MealTemplateFormScreen)} />
+            <Stack.Screen name="MealTemplateForm" component={GuardedMealTemplateFormScreen} />
             <Stack.Screen name="ComposePost" component={ComposePostScreen} />
             <Stack.Screen name="CoachStory" component={CoachStoryScreen} />
             <Stack.Screen name="Profile" component={ProfileScreen} />

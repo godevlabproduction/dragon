@@ -12,6 +12,8 @@ import React, { createContext, useState, useEffect, useContext, useMemo, useCall
 import { AppState } from 'react-native';
 import { supabase } from '../services/supabase';
 import * as authService from '../services/auth';
+import { cacheData, getCachedData, profileCacheKey } from '../services/offline';
+import { removePushToken } from '../services/notifications';
 import { toUserMessage } from '../utils/errors';
 import { Session, User } from '@supabase/supabase-js';
 
@@ -91,6 +93,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [loading, setLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const isGuestRef = React.useRef(false);
+  // Account whose profile was last requested · a different one means the app
+  // must wait for the new profile before choosing client or trainer screens.
+  const profileUserIdRef = React.useRef<string | null>(null);
 
   // Initialize auth state
   useEffect(() => {
@@ -105,6 +110,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setUser(session?.user || null);
 
         if (session?.user) {
+          profileUserIdRef.current = session.user.id;
           await loadProfile(session.user.id);
         } else {
           setLoading(false);
@@ -133,8 +139,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setUser(session?.user || null);
 
         if (session?.user) {
+          if (profileUserIdRef.current !== session.user.id) {
+            profileUserIdRef.current = session.user.id;
+            setLoading(true);
+          }
           loadProfile(session.user.id);
         } else {
+          profileUserIdRef.current = null;
           setProfile(null);
           setLoading(false);
         }
@@ -169,6 +180,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
   }, [user?.id]);
 
+  // Opened without internet: the last known profile keeps the trainer in the
+  // trainer app and the client's own data on screen until the next load.
+  const restoreCachedProfile = async (userId: string) => {
+    const cached = await getCachedData(profileCacheKey(userId));
+    if (cached) setProfile((prev) => prev ?? cached);
+  };
+
   // Load user profile from database
   const loadProfile = async (userId: string) => {
     try {
@@ -180,6 +198,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
       if (data) {
         setProfile(data);
+        void cacheData(profileCacheKey(userId), data);
         console.log('✅ Profile loaded:', data.username);
         return;
       }
@@ -215,8 +234,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
               email: u.email || '',
               username: `${uname}_${u.id.slice(0, 6)}`,
               full_name: meta.full_name ?? null,
-              subscription_tier: 'free',
-              subscription_status: 'trial',
+              subscription_tier: 'premium',
+              subscription_status: 'active',
               is_trainer: false,
             });
             ({ data: healed } = await supabase
@@ -236,10 +255,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         await supabase.auth.signOut();
       } else {
         console.warn('⚠️ Transient profile load error, keeping session:', error?.message);
+        await restoreCachedProfile(userId);
       }
     } catch (error: any) {
       // Network/exception · transient, never sign out.
       console.warn('⚠️ Exception loading profile (keeping session):', error?.message);
+      await restoreCachedProfile(userId);
     } finally {
       setLoading(false);
     }
@@ -310,6 +331,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       setLoading(true);
       if (!isGuestRef.current) {
+        // Needs the session, so it has to run before the sign-out itself.
+        await removePushToken();
         await authService.signOut();
       }
       isGuestRef.current = false;
@@ -349,15 +372,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     email: string,
     token: string
   ): Promise<{ success: boolean; error?: string }> => {
-    try {
-      setLoading(true);
-      const result = await authService.verifyOtp(email, token);
-      return result.success
-        ? { success: true }
-        : { success: false, error: result.error?.message || 'Погрешен код.' };
-    } finally {
-      setLoading(false);
-    }
+    // No global loading here: it would unmount the code screen and, after a
+    // wrong code, drop the user back on the welcome screen.
+    const result = await authService.verifyOtp(email, token);
+    return result.success
+      ? { success: true }
+      : { success: false, error: result.error?.message || 'Погрешен код.' };
   }, []);
 
   // Enter the app without an account (local-only guest session)

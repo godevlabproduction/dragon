@@ -78,6 +78,27 @@ export const registerForPushNotifications = async (): Promise<string | null> => 
   }
 };
 
+// Token registered for the signed-in account during this run of the app.
+let registeredToken: string | null = null;
+
+/**
+ * Detach this device from the account that is signing out. Otherwise its
+ * notifications keep arriving here, and the next account on this phone can't
+ * register (the server refuses a token that belongs to someone else).
+ */
+export const removePushToken = async (): Promise<void> => {
+  if (!registeredToken) return;
+  const token = registeredToken;
+  registeredToken = null;
+  try {
+    const request = supabase.from('push_tokens').delete().eq('expo_push_token', token);
+    // Signing out must not hang on a bad connection.
+    await Promise.race([request, new Promise((resolve) => setTimeout(resolve, 4000))]);
+  } catch (error) {
+    console.error('❌ Error removing push token:', error);
+  }
+};
+
 /**
  * Save push token to Supabase
  */
@@ -100,6 +121,7 @@ const savePushToken = async (token: string): Promise<void> => {
     });
 
     if (error) throw error;
+    registeredToken = token;
 
     console.log('✅ Push token saved to Supabase');
   } catch (error) {
@@ -255,11 +277,15 @@ export const clearBadge = async (): Promise<void> => {
 
 const REMINDER_IDS = ['daily-workout-reminder', 'daily-nutrition-reminder'];
 
+export const cancelDailyReminders = async (): Promise<void> => {
+  for (const id of REMINDER_IDS) {
+    await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+  }
+};
+
 export const scheduleDailyReminders = async (): Promise<void> => {
   try {
-    for (const id of REMINDER_IDS) {
-      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
-    }
+    await cancelDailyReminders();
     await Notifications.scheduleNotificationAsync({
       identifier: 'daily-workout-reminder',
       content: {
