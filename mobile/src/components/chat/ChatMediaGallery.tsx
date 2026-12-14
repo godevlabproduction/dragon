@@ -8,9 +8,10 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, View, Text, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
-import { X, Images } from 'lucide-react-native';
+import { X, Images, Play } from 'lucide-react-native';
 import { supabase } from '../../services/supabase';
 import { ImageViewerModal } from './ImageViewerModal';
+import { VideoViewerModal } from './VideoViewerModal';
 import { FONTS, SPACING } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
@@ -42,6 +43,7 @@ export const ChatMediaGallery: React.FC<ChatMediaGalleryProps> = ({
   const [rows, setRows] = useState<MediaRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [videoUri, setVideoUri] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible || !conversationId) return;
@@ -91,23 +93,33 @@ export const ChatMediaGallery: React.FC<ChatMediaGalleryProps> = ({
             <TouchableOpacity
               style={styles.cell}
               activeOpacity={0.85}
-              onPress={() => item.media_type === 'image' && setViewerUri(item.media_url)}
+              onPress={() =>
+                item.media_type === 'video' ? setVideoUri(item.media_url) : setViewerUri(item.media_url)
+              }
               accessibilityRole="imagebutton"
-              accessibilityLabel="Отвори медиум"
+              accessibilityLabel={item.media_type === 'video' ? 'Пушти видео' : 'Отвори слика'}
             >
-              <Image
-                source={{ uri: item.media_url }}
-                style={styles.cellImage}
-                contentFit="cover"
-                cachePolicy="memory-disk"
-                recyclingKey={item.id}
-              />
+              {item.media_type === 'video' ? (
+                <View style={[styles.cellImage, styles.cellVideo]}>
+                  <Play size={26} color={colors.text} />
+                  <Text style={styles.cellVideoText}>Видео</Text>
+                </View>
+              ) : (
+                <Image
+                  source={{ uri: item.media_url }}
+                  style={styles.cellImage}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={item.id}
+                />
+              )}
             </TouchableOpacity>
           )}
         />
       </View>
 
       <ImageViewerModal uri={viewerUri || ''} visible={viewerUri !== null} onClose={() => setViewerUri(null)} />
+      {videoUri ? <VideoViewerModal uri={videoUri} onClose={() => setVideoUri(null)} /> : null}
     </Modal>
   );
 };
@@ -148,6 +160,16 @@ const makeStyles = (c: AppColors) =>
       width: '100%',
       height: '100%',
       backgroundColor: c.surfaceHigh,
+    },
+    cellVideo: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+    },
+    cellVideoText: {
+      fontFamily: FONTS.bodyMedium,
+      fontSize: FONTS.sizes.xs,
+      color: c.textSecondary,
     },
     empty: {
       alignItems: 'center',

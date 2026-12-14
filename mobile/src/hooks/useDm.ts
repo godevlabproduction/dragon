@@ -15,6 +15,7 @@ import {
 } from './useThreadMessages';
 import { getMutedThreadIds } from './useMutedThreads';
 import { toUserMessage } from '../utils/errors';
+import { messagePreview, type PreviewableMessage } from '../utils/messagePreview';
 
 export const useDmThreads = () => {
   const { user } = useAuthContext();
@@ -26,12 +27,15 @@ export const useDmThreads = () => {
     try {
       const { data, error } = await supabase
         .from('dm_conversations')
-        .select('*')
+        .select('*, dm_messages(content, media_type, card)')
         .or(`user_one.eq.${user.id},user_two.eq.${user.id}`)
+        // Only the last message of each thread, for the preview line.
+        .order('created_at', { referencedTable: 'dm_messages', ascending: false })
+        .limit(1, { referencedTable: 'dm_messages' })
         .order('last_message_at', { ascending: false, nullsFirst: false });
 
       if (error) throw error;
-      const convs = (data || []) as DmConversation[];
+      const convs = (data || []) as (DmConversation & { dm_messages?: PreviewableMessage[] })[];
       if (!convs.length) {
         setThreads([]);
         return;
@@ -41,33 +45,29 @@ export const useDmThreads = () => {
       const convIds = convs.map(c => c.id);
 
       const muted = await getMutedThreadIds();
-      const [{ data: profiles }, { data: recent }] = await Promise.all([
+      const [{ data: profiles }, { data: unread }] = await Promise.all([
         supabase.from('public_profiles').select('*').in('id', otherIds),
         supabase
           .from('dm_messages')
-          .select('conversation_id, sender_id, content, read_at, created_at')
+          .select('conversation_id')
           .in('conversation_id', convIds)
-          .order('created_at', { ascending: false })
-          .limit(200),
+          .neq('sender_id', user.id)
+          .is('read_at', null),
       ]);
 
       const profileMap: Record<string, PublicProfile> = Object.fromEntries(
         (profiles || []).map(p => [p.id, p])
       );
-      const lastByConv: Record<string, string> = {};
       const unreadByConv: Record<string, number> = {};
-      (recent || []).forEach(m => {
-        if (!lastByConv[m.conversation_id]) lastByConv[m.conversation_id] = m.content;
-        if (m.sender_id !== user.id && !m.read_at) {
-          unreadByConv[m.conversation_id] = (unreadByConv[m.conversation_id] || 0) + 1;
-        }
+      (unread || []).forEach(m => {
+        unreadByConv[m.conversation_id] = (unreadByConv[m.conversation_id] || 0) + 1;
       });
 
       setThreads(
-        convs.map(c => ({
+        convs.map(({ dm_messages, ...c }) => ({
           ...c,
           other: profileMap[c.user_one === user.id ? c.user_two : c.user_one],
-          last_message: lastByConv[c.id],
+          last_message: messagePreview(dm_messages?.[0]) ?? undefined,
           // Muted threads keep their messages but never show an unread badge.
           unread_count: muted.has(c.id) ? 0 : unreadByConv[c.id] || 0,
         }))
@@ -175,6 +175,15 @@ export const useDmChat = (otherUserId: string) => {
     removeMessage,
   } = useThreadMessages<DmMessage>();
 
+  const markAsRead = useCallback(async (messageIds: string[]) => {
+    if (!messageIds.length) return;
+    const { error: readError } = await supabase
+      .from('dm_messages')
+      .update({ read_at: new Date().toISOString() })
+      .in('id', messageIds);
+    if (readError) console.error('❌ Error marking DM read:', readError);
+  }, []);
+
   /** Fetch anything inserted after the newest DM we already have. */
   const catchUp = useCallback(
     async (convId: string) => {
@@ -188,12 +197,15 @@ export const useDmChat = (otherUserId: string) => {
         if (newestAtRef.current) query = query.gt('created_at', newestAtRef.current);
         const { data, error: catchUpError } = await query;
         if (catchUpError) throw catchUpError;
-        (data || []).forEach(row => appendIncoming(row as DmMessage));
+        const rows = (data || []) as DmMessage[];
+        rows.forEach(row => appendIncoming(row));
+        // They are on screen now, same as a DM that arrives live.
+        await markAsRead(rows.filter(m => m.sender_id !== user?.id && !m.read_at).map(m => m.id));
       } catch (err) {
         console.error('❌ Error catching up DMs:', err);
       }
     },
-    [appendIncoming]
+    [appendIncoming, markAsRead, user?.id]
   );
 
   /** (Re)build the realtime channel for one DM conversation. */
@@ -209,13 +221,7 @@ export const useDmChat = (otherUserId: string) => {
             const msg = payload.new as DmMessage;
             appendIncoming(msg);
             if (msg.sender_id !== user?.id) {
-              supabase
-                .from('dm_messages')
-                .update({ read_at: new Date().toISOString() })
-                .eq('id', msg.id)
-                .then(({ error: readError }) => {
-                  if (readError) console.error('❌ Error marking DM read:', readError);
-                });
+              markAsRead([msg.id]).catch(() => {});
             }
           }
         )
@@ -254,7 +260,7 @@ export const useDmChat = (otherUserId: string) => {
           }
         });
     },
-    [appendIncoming, removeMessage, updateMessage, catchUp, user?.id]
+    [appendIncoming, removeMessage, updateMessage, markAsRead, catchUp, user?.id]
   );
 
   useEffect(() => {

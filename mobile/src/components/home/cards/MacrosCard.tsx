@@ -3,12 +3,13 @@
  * as three compact bars (П/Ј/М). Taps through to the Nutrition diary.
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { PieChart } from 'lucide-react-native';
 import { useNutrition } from '../../../hooks/useNutrition';
 import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
+import { onNutritionChanged } from '../../../services/nutritionEvents';
 import { useAuthContext } from '../../../contexts/AuthContext';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
 import { useTheme } from '../../../theme/ThemeContext';
@@ -23,6 +24,8 @@ export const MacrosCard: React.FC = () => {
 
   // Meals logged on the Nutrition tab must show up as soon as Home refocuses.
   useFocusRefetch(refetch, 5_000);
+  // ...and so must a meal checked off on the plan card right next to this one.
+  useEffect(() => onNutritionChanged(refetch), [refetch]);
 
   const rows = [
     { key: 'protein', short: 'П', current: totals.protein, goal: profile?.daily_protein_goal ?? null },

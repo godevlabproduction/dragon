@@ -4,7 +4,7 @@
  * calls onSend with the resulting media. Shared by coach chat + friend DMs.
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -26,6 +26,13 @@ const fmt = (seconds: number): string => {
   const s = total % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
 };
+
+/** Leave recording mode. While it is on, iOS plays every sound (voice notes,
+ * videos) through the quiet earpiece instead of the speaker. */
+const endRecordingMode = () =>
+  setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch((e) =>
+    console.log('❌ [ChatMediaBar] endRecordingMode error:', e?.message),
+  );
 
 /** Play/pause + duration for a not-yet-sent recording, so the trainer can
  * listen back before deciding to send or discard it. */
@@ -114,6 +121,22 @@ export const ChatMediaBar: React.FC<{
   };
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recStartRef = useRef(0);
+  const recordingModeRef = useRef(false);
+
+  const leaveRecordingMode = async () => {
+    if (!recordingModeRef.current) return;
+    recordingModeRef.current = false;
+    await endRecordingMode();
+  };
+
+  // Leaving the chat mid-recording: the recorder stops itself on unmount,
+  // the audio mode does not.
+  useEffect(
+    () => () => {
+      void leaveRecordingMode();
+    },
+    [],
+  );
 
   const upload = async (
     uri: string,
@@ -178,6 +201,7 @@ export const ChatMediaBar: React.FC<{
         Alert.alert('Дозвола', 'Дозволете пристап до микрофонот за да снимите гласовна порака.');
         return;
       }
+      recordingModeRef.current = true;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
@@ -186,6 +210,7 @@ export const ChatMediaBar: React.FC<{
       console.log('🎤 [ChatMediaBar] recording started');
     } catch (e: any) {
       console.log('❌ [ChatMediaBar] startRecording error:', e?.name, e?.message);
+      await leaveRecordingMode();
       Alert.alert('Грешка', 'Не може да се пристапи до микрофонот.');
     }
   };
@@ -194,6 +219,8 @@ export const ChatMediaBar: React.FC<{
     try {
       await recorder.stop();
       setRecording(false);
+      // Before the listen-back preview, so it already plays on the speaker.
+      await leaveRecordingMode();
       const durationMs = Date.now() - recStartRef.current;
       const uri = recorder.uri;
       console.log('🎤 [ChatMediaBar] recording stopped, uri=', uri?.slice(0, 60), 'durMs=', durationMs);
@@ -202,6 +229,7 @@ export const ChatMediaBar: React.FC<{
     } catch (e: any) {
       console.log('❌ [ChatMediaBar] stopRecording error:', e?.name, e?.message);
       setRecording(false);
+      await leaveRecordingMode();
       Alert.alert('Грешка', 'Снимањето не успеа.');
     }
   };

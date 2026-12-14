@@ -392,7 +392,7 @@ const makeStyles = (c: AppColors) =>
       marginBottom: 4,
     },
     replyQuoteOwn: {
-      borderLeftColor: 'rgba(255,255,255,0.55)',
+      borderLeftColor: c.onPrimary,
     },
     replyQuoteOther: {
       borderLeftColor: c.primary,
@@ -402,7 +402,7 @@ const makeStyles = (c: AppColors) =>
       fontSize: FONTS.sizes.xs,
     },
     replyQuoteTextOwn: {
-      color: 'rgba(255,255,255,0.75)',
+      color: c.onPrimary,
     },
     replyQuoteTextOther: {
       color: c.textMuted,

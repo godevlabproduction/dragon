@@ -20,6 +20,7 @@ import { FONTS, SPACING, BORDER_RADIUS } from '../../utils/constants';
 import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import { messagePreview } from '../../utils/messagePreview';
 
 interface TrainerThread {
   profile: PublicProfile | null;
@@ -65,7 +66,7 @@ const MessagesContent: React.FC = () => {
         const [{ data: last }, { count }, muted] = await Promise.all([
           supabase
             .from('messages')
-            .select('content')
+            .select('content, image_url, media_type, card')
             .eq('conversation_id', conv.id)
             .order('created_at', { ascending: false })
             .limit(1)
@@ -78,7 +79,7 @@ const MessagesContent: React.FC = () => {
             .is('read_at', null),
           getMutedThreadIds(),
         ]);
-        lastMessage = last?.content ?? null;
+        lastMessage = messagePreview(last);
         // A locally muted coach thread never shows an unread badge.
         unread = muted.has(conv.id) ? 0 : count || 0;
       }

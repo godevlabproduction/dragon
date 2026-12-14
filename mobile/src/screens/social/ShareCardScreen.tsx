@@ -20,10 +20,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { ChevronLeft, Users, MessageCircle, UserRound } from 'lucide-react-native';
 import { ShareCardView } from '../../components/social/ShareCardView';
-import { PublicProfile } from '../../types/social';
 import { useShare, ShareDestination } from '../../hooks/useShare';
 import { useGroups } from '../../hooks/useFeed';
-import { useDmThreads } from '../../hooks/useDm';
+import { useFriends } from '../../hooks/useFriends';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { RootStackParamList } from '../../navigation/types';
 import { FONTS } from '../../utils/constants';
@@ -39,8 +38,8 @@ const ShareCardScreen: React.FC = () => {
   const styles = React.useMemo(() => makeStyles(colors), [colors]);
   const { profile } = useAuthContext();
   const { share } = useShare();
-  const { groups } = useGroups();
-  const { threads } = useDmThreads();
+  const { groups, loading: groupsLoading } = useGroups();
+  const { friends: friendships, loading: friendsLoading } = useFriends();
   const [text, setText] = useState('');
   const [dest, setDest] = useState<ShareDestination | null>(null);
   const [sending, setSending] = useState(false);
@@ -58,9 +57,9 @@ const ShareCardScreen: React.FC = () => {
   };
 
   const isSelected = (d: ShareDestination) => JSON.stringify(d) === JSON.stringify(dest);
-  const friends = threads.filter(
-    (t): t is typeof t & { other: PublicProfile } => t.other !== undefined
-  );
+  // Every friend, not only the ones already messaged · useShare opens the
+  // conversation when there isn't one yet.
+  const friends = friendships.flatMap((f) => (f.profile ? [f.profile] : []));
   const showCoach = profile != null && !profile.is_trainer;
   const hasDestinations = showCoach || groups.length > 0 || friends.length > 0;
 
@@ -92,7 +91,9 @@ const ShareCardScreen: React.FC = () => {
 
         <Text style={styles.section}>Испрати до</Text>
 
-        {!hasDestinations ? (
+        {!hasDestinations ? (groupsLoading || friendsLoading) ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
           <Text style={styles.emptyText}>
             Нема достапни примачи. Придружете се на група или додадете пријател за да споделите.
           </Text>
@@ -115,13 +116,13 @@ const ShareCardScreen: React.FC = () => {
                 onPress={() => setDest({ kind: 'group', groupId: g.id })}
               />
             ))}
-            {friends.map((t) => (
+            {friends.map((friend) => (
               <DestRow
-                key={t.other.id}
+                key={friend.id}
                 icon={<UserRound size={18} color={colors.primary} />}
-                label={t.other.full_name ?? t.other.username}
-                selected={isSelected({ kind: 'dm', otherUserId: t.other.id })}
-                onPress={() => setDest({ kind: 'dm', otherUserId: t.other.id })}
+                label={friend.full_name ?? friend.username}
+                selected={isSelected({ kind: 'dm', otherUserId: friend.id })}
+                onPress={() => setDest({ kind: 'dm', otherUserId: friend.id })}
               />
             ))}
           </>

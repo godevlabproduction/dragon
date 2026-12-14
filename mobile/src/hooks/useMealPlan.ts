@@ -13,6 +13,7 @@ import { supabase } from '../services/supabase';
 import { MealPlan, MealPlanItem } from '../types/database';
 import { useAuthContext } from '../contexts/AuthContext';
 import { localDateString } from '../utils/formatters';
+import { emitNutritionChanged } from '../services/nutritionEvents';
 
 const todayWeekday = () => (new Date().getDay() + 6) % 7; // Monday = 0
 
@@ -114,7 +115,10 @@ export const useMealPlan = () => {
         fat_g: item.fat_g,
         meal_plan_item_id: item.id,
       });
-      if (!error) setCheckedItemIds((prev) => new Set(prev).add(item.id));
+      if (!error) {
+        setCheckedItemIds((prev) => new Set(prev).add(item.id));
+        emitNutritionChanged();
+      }
       return { success: !error };
     } finally {
       clearPending(item.id);
@@ -139,6 +143,7 @@ export const useMealPlan = () => {
           next.delete(item.id);
           return next;
         });
+        emitNutritionChanged();
       }
       return { success: !error };
     } finally {

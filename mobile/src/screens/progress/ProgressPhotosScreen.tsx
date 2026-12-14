@@ -8,7 +8,7 @@
  * ever returns the caller's own entries).
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -28,7 +28,7 @@ import { ScreenContainer, ScreenErrorBoundary, ChipTabs } from '../../components
 import { EmptyState, Skeleton } from '../../components/common';
 import { GlassSheet } from '../../components/ui/Glass';
 import { ShareCard } from '../../types/cards';
-import { useProgressPhotos } from '../../hooks/useProgressPhotos';
+import { useProgressPhotos, photoSource } from '../../hooks/useProgressPhotos';
 import { useProgress } from '../../hooks/useProgress';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { RootStackParamList } from '../../navigation/types';
@@ -121,36 +121,6 @@ const ProgressPhotosContent: React.FC = () => {
   const [typePickerVisible, setTypePickerVisible] = useState(false);
   const [addingPhoto, setAddingPhoto] = useState(false);
   const [sharing, setSharing] = useState(false);
-  // Resolved on-demand rather than trusting the stored `photo_url` column -
-  // the bucket is private, so any row written before the signed-URL fix
-  // (or one whose 1-year signature has since expired) would otherwise
-  // render as a broken image.
-  const [displayUrls, setDisplayUrls] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    const missing = photos.filter(p => !displayUrls[p.id]);
-    if (missing.length === 0) return;
-    let cancelled = false;
-    (async () => {
-      const resolved = await Promise.all(
-        missing.map(async p => [p.id, await signedUrl(p.storage_path)] as const)
-      );
-      if (cancelled) return;
-      setDisplayUrls(prev => {
-        const next = { ...prev };
-        for (const [id, url] of resolved) {
-          if (url) next[id] = url;
-        }
-        return next;
-      });
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photos]);
-
-  const imageUriFor = (photo: ProgressPhoto) => displayUrls[photo.id] || photo.photo_url;
 
   const filteredPhotos = useMemo(
     () => (filter === 'all' ? photos : photos.filter(p => p.photo_type === filter)),
@@ -278,12 +248,12 @@ const ProgressPhotosContent: React.FC = () => {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.compareScroll}>
         <View style={styles.compareRow}>
           <View style={styles.compareCol}>
-            <Image source={{ uri: imageUriFor(before) }} style={styles.compareImage} contentFit="cover" />
+            <Image source={photoSource(before)} style={styles.compareImage} contentFit="cover" />
             <Text style={styles.compareDate}>{formatDateMK(before.taken_at)}</Text>
             {beforeWeight !== null && <Text style={styles.compareWeight}>{formatKgMK(beforeWeight)}</Text>}
           </View>
           <View style={styles.compareCol}>
-            <Image source={{ uri: imageUriFor(after) }} style={styles.compareImage} contentFit="cover" />
+            <Image source={photoSource(after)} style={styles.compareImage} contentFit="cover" />
             <Text style={styles.compareDate}>{formatDateMK(after.taken_at)}</Text>
             {afterWeight !== null && <Text style={styles.compareWeight}>{formatKgMK(afterWeight)}</Text>}
           </View>
@@ -406,7 +376,7 @@ const ProgressPhotosContent: React.FC = () => {
                           onLongPress={() => handleLongPressPhoto(photo)}
                           delayLongPress={400}
                         >
-                          <Image source={{ uri: imageUriFor(photo) }} style={styles.tileImage} contentFit="cover" />
+                          <Image source={photoSource(photo)} style={styles.tileImage} contentFit="cover" />
                           <View style={styles.tileLabelWrap} pointerEvents="none">
                             <Text style={styles.tileLabel} numberOfLines={1}>
                               {PHOTO_TYPE_LABELS_MK[photo.photo_type] || photo.photo_type}

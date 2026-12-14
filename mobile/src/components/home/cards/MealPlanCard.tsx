@@ -13,11 +13,14 @@ import { useFocusRefetch } from '../../../hooks/useFocusRefetch';
 import { MealPlanItem } from '../../../types/database';
 import { FONTS, BORDER_RADIUS, SPACING } from '../../../utils/constants';
 import { formatNumberMK } from '../../../utils/formatters';
+import { hapticSelect } from '../../../utils/haptics';
+import { useToast } from '../../common';
 import { useTheme } from '../../../theme/ThemeContext';
 import type { AppColors } from '../../../theme/palettes';
 
 export const MealPlanCard: React.FC = () => {
   const navigation = useNavigation<any>();
+  const toast = useToast();
   const { plan, todayItems, checkedItemIds, pendingIds, checkOff, unCheck, loading, refetch } =
     useMealPlan();
   const { colors } = useTheme();
@@ -46,11 +49,12 @@ export const MealPlanCard: React.FC = () => {
   const preview = todayItems.length > 5 ? todayItems.slice(0, 5) : todayItems;
   const hiddenCount = todayItems.length - preview.length;
 
-  const toggle = (item: MealPlanItem) => {
-    if (checkedItemIds.has(item.id)) {
-      unCheck(item);
-    } else {
-      checkOff(item);
+  const toggle = async (item: MealPlanItem) => {
+    hapticSelect();
+    const result = checkedItemIds.has(item.id) ? await unCheck(item) : await checkOff(item);
+    // ignored = duplicate tap swallowed by the pending guard, not a failure.
+    if (!result.success && !result.ignored) {
+      toast.error('Не успеа да се зачува. Проверете ја интернет врската.');
     }
   };
 

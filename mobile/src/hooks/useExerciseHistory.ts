@@ -86,8 +86,8 @@ export const usePrs = (userId?: string) => {
       setPrs(mapped);
     } catch (err) {
       console.error('❌ Error fetching PRs:', err);
+      // Keep the records already shown · a failed refresh is not "no records".
       setFailed(true);
-      setPrs([]);
     } finally {
       setLoading(false);
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { differenceInMinutes } from 'date-fns';
 import { supabase } from '../services/supabase';
 import { useAuthContext } from '../contexts/AuthContext';
@@ -11,7 +11,33 @@ interface WorkoutLogWithWorkout
   workout?: {
     estimated_duration_minutes: number | null;
   } | null;
+  exercises?: { sets_completed: unknown }[] | null;
 }
+
+// The API returns at most 1000 rows per request, so longer histories are read
+// in pages. Sets come nested under their workout: a separate lookup by every
+// workout id stops working once the list of ids no longer fits in the URL.
+const PAGE = 1000;
+
+const fetchAllLogs = async (userId: string): Promise<WorkoutLogWithWorkout[]> => {
+  const all: WorkoutLogWithWorkout[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('workout_logs')
+      .select(
+        'id, started_at, completed_at, created_at, workout:workouts(estimated_duration_minutes), exercises:workout_log_exercises(sets_completed)'
+      )
+      .eq('user_id', userId)
+      .order('started_at', { ascending: false })
+      // Tie-breaker, so a row can't repeat or go missing between pages.
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    const page = (data || []) as unknown as WorkoutLogWithWorkout[];
+    all.push(...page);
+    if (page.length < PAGE) return all;
+  }
+};
 
 export interface WorkoutStats {
   sessions: number;
@@ -37,21 +63,16 @@ export const useWorkoutStats = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchStats = async () => {
-    if (!user) return;
+  const userId = user?.id;
+
+  // Resolves to false when the fetch failed; the last known numbers stay.
+  const fetchStats = useCallback(async (): Promise<boolean> => {
+    if (!userId) return true;
     setLoading(true);
     setError(null);
 
     try {
-      const { data, error: fetchError } = await supabase
-        .from('workout_logs')
-        .select('id, started_at, completed_at, created_at, workout:workouts(estimated_duration_minutes)')
-        .eq('user_id', user.id)
-        .order('started_at', { ascending: false });
-
-      if (fetchError) throw fetchError;
-
-      const logs = (data || []) as unknown as WorkoutLogWithWorkout[];
+      const logs = await fetchAllLogs(userId);
       if (!logs.length) {
         setStats({
           sessions: 0,
@@ -63,7 +84,7 @@ export const useWorkoutStats = () => {
           latestDuration: 0,
           totalSets: 0,
         });
-        return;
+        return true;
       }
 
       const durations = logs.map(log => {
@@ -84,21 +105,12 @@ export const useWorkoutStats = () => {
       const calories = Math.round(totalMinutes * 8.5); // MET approximation
 
       // Total completed sets across every logged exercise.
-      let totalSets = 0;
-      const logIds = logs.map(log => log.id);
-      if (logIds.length) {
-        const { data: exerciseLogs, error: exerciseError } = await supabase
-          .from('workout_log_exercises')
-          .select('sets_completed')
-          .in('workout_log_id', logIds);
-
-        if (exerciseError) throw exerciseError;
-
-        totalSets = (exerciseLogs || []).reduce((sum, row: any) => {
-          const sets = Array.isArray(row.sets_completed) ? row.sets_completed : [];
-          return sum + sets.length;
-        }, 0);
-      }
+      const totalSets = logs
+        .flatMap(log => log.exercises ?? [])
+        .reduce(
+          (sum, row) => sum + (Array.isArray(row.sets_completed) ? row.sets_completed.length : 0),
+          0
+        );
 
       setStats({
         sessions,
@@ -110,19 +122,18 @@ export const useWorkoutStats = () => {
         latestDuration: durations[0] || 0,
         totalSets,
       });
+      return true;
     } catch (err: any) {
       setError(toUserMessage(err, 'Неуспешно вчитување на статистика'));
-      setStats(null);
+      return false;
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
-    if (user) {
-      fetchStats();
-    }
-  }, [user?.id]);
+    fetchStats();
+  }, [fetchStats]);
 
   return {
     stats,

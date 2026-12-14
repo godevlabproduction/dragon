@@ -18,8 +18,9 @@ export const useProgress = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Memoized so focus-refetch consumers (home cards) get a stable callback.
-  const fetchProgressEntries = useCallback(async () => {
-    if (!user) return;
+  // Resolves to false when the fetch failed; the last known entries stay.
+  const fetchProgressEntries = useCallback(async (): Promise<boolean> => {
+    if (!user) return true;
 
     try {
       setLoading(true);
@@ -36,9 +37,11 @@ export const useProgress = () => {
 
       setEntries(data || []);
       setLatestEntry(data && data.length > 0 ? data[0] : null);
+      return true;
     } catch (err: any) {
       console.error('❌ Error fetching progress:', err);
       setError(toUserMessage(err));
+      return false;
     } finally {
       setLoading(false);
     }

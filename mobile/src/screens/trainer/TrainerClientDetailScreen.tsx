@@ -34,7 +34,7 @@ import { supabase } from '../../services/supabase';
 import { swapWorkoutDays } from '../../services/workoutDays';
 import { useAuthContext } from '../../contexts/AuthContext';
 import { useMealPlanBuilder } from '../../hooks/useMealPlanBuilder';
-import { useProgressPhotos } from '../../hooks/useProgressPhotos';
+import { useProgressPhotos, photoSource } from '../../hooks/useProgressPhotos';
 import { usePrs } from '../../hooks/useExerciseHistory';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { formatDateMK, formatKgMK, localDateString } from '../../utils/formatters';
@@ -658,7 +658,7 @@ const TrainerClientDetailContent: React.FC = () => {
   const renderPhotoItem = useCallback(
     ({ item: photo }: { item: (typeof photos)[number] }) => (
       <View style={styles.photoCard}>
-        <Image source={{ uri: photo.photo_url }} style={styles.photoImage} />
+        <Image source={photoSource(photo)} style={styles.photoImage} />
         <View style={styles.photoOverlay} />
         <View style={styles.photoLabelWrap}>
           <Text style={styles.photoLabel}>

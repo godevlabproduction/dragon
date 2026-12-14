@@ -50,7 +50,7 @@ export const LinkPreviewCard: React.FC<{ url: string; isOwn: boolean }> = ({ url
           </Text>
         ) : null}
         <View style={styles.siteRow}>
-          <ExternalLink size={11} color={isOwn ? 'rgba(255,255,255,0.7)' : colors.textMuted} />
+          <ExternalLink size={11} color={isOwn ? colors.onPrimary : colors.textMuted} />
           <Text style={[styles.site, isOwn ? styles.siteOwn : styles.siteOther]} numberOfLines={1}>
             {preview.siteName ?? preview.url}
           </Text>
@@ -90,7 +90,7 @@ const makeStyles = (c: AppColors) =>
       fontFamily: FONTS.bodySemiBold,
       fontSize: FONTS.sizes.xs,
     },
-    titleOwn: { color: '#fff' },
+    titleOwn: { color: c.onPrimary },
     titleOther: { color: c.text },
     siteRow: {
       flexDirection: 'row',
@@ -102,7 +102,7 @@ const makeStyles = (c: AppColors) =>
       fontSize: FONTS.sizes.xxs,
       flexShrink: 1,
     },
-    siteOwn: { color: 'rgba(255,255,255,0.7)' },
+    siteOwn: { color: c.onPrimary },
     siteOther: { color: c.textMuted },
   });
 

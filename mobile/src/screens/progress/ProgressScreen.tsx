@@ -23,7 +23,7 @@ import { LineChart } from 'react-native-chart-kit';
 import { Dumbbell, ListChecks, TrendingDown, TrendingUp, ImagePlus, Trophy, Flame, ChevronRight, Share2, History } from 'lucide-react-native';
 import { parseISO, subMonths } from 'date-fns';
 import { ScreenContainer, ScreenErrorBoundary } from '../../components/ui';
-import { Skeleton } from '../../components/common';
+import { Skeleton, useToast } from '../../components/common';
 import { MeasurementsCard } from '../../components/progress/MeasurementsCard';
 import { ShareCard } from '../../types/cards';
 import { useAuthContext } from '../../contexts/AuthContext';
@@ -31,8 +31,10 @@ import { useGamification } from '../../hooks/useGamification';
 import { levelForXp } from '../../utils/gamification';
 import { useProgress } from '../../hooks/useProgress';
 import { useWorkoutStats } from '../../hooks/useWorkoutStats';
-import { useProgressPhotos } from '../../hooks/useProgressPhotos';
+import { useProgressPhotos, photoSource } from '../../hooks/useProgressPhotos';
 import { usePrs } from '../../hooks/useExerciseHistory';
+import { useFocusRefetch } from '../../hooks/useFocusRefetch';
+import { useInitialLoading, useLoadedOnce } from '../../hooks/useInitialLoading';
 import type { PrRecord } from '../../types/database';
 import { FONTS, SPACING, PHOTO_TYPE_LABELS_MK, DAYS_OF_WEEK_MK } from '../../utils/constants';
 import { formatDateMK, formatKgMK, formatNumberMK } from '../../utils/formatters';
@@ -45,7 +47,8 @@ const ProgressContent: React.FC = () => {
   const navigation = useNavigation<any>();
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const { stats: gamification } = useGamification();
+  const toast = useToast();
+  const { stats: gamification, refetch: refetchGamification } = useGamification();
   const { profile } = useAuthContext();
   const { entries, latestEntry, loading, error, refetch } = useProgress();
   const {
@@ -54,26 +57,49 @@ const ProgressContent: React.FC = () => {
     error: statsError,
     refetch: refetchStats,
   } = useWorkoutStats();
-  const [refreshing, setRefreshing] = React.useState(false);
-  const handlePullRefresh = React.useCallback(async () => {
-    setRefreshing(true);
-    try { await Promise.all([refetch(), refetchStats()]); } finally { setRefreshing(false); }
-  }, [refetch, refetchStats]);
   const {
     photos,
     loading: photosLoading,
     uploading,
     addPhoto,
+    refetch: refetchPhotos,
   } = useProgressPhotos();
-  const { prs, loading: prsLoading } = usePrs();
+  const { prs, loading: prsLoading, refetch: refetchPrs } = usePrs();
   const [addingPhoto, setAddingPhoto] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const combinedLoading = (loading && entries.length === 0) || (statsLoading && !stats);
-  const combinedError = error || statsError || null;
-  const handleRetry = () => {
-    refetch();
-    refetchStats();
-  };
+  // Weight, photos and workouts are all added on other screens, each with its
+  // own copy of the data, so everything here reloads on return to this tab.
+  const refetchAll = React.useCallback(async () => {
+    const [entriesOk, statsOk] = await Promise.all([
+      refetch(),
+      refetchStats(),
+      refetchGamification(),
+      refetchPhotos(),
+      refetchPrs(),
+    ]);
+    return entriesOk && statsOk;
+  }, [refetch, refetchStats, refetchGamification, refetchPhotos, refetchPrs]);
+  useFocusRefetch(refetchAll, 5_000);
+
+  const handlePullRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try {
+      if (!(await refetchAll())) {
+        toast.error('Не успеа освежувањето. Проверете ја интернет врската.');
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchAll, toast]);
+
+  // A failed refresh keeps what is already on screen · the full-screen error
+  // is only for when there is nothing to show.
+  const loadedOnce = useLoadedOnce(loading || statsLoading, Boolean(error || statsError));
+  const combinedError = loadedOnce ? null : error || statsError || null;
+  const initialLoading = !loadedOnce && (loading || statsLoading);
+  const photosInitialLoading = useInitialLoading(photosLoading);
+  const prsInitialLoading = useInitialLoading(prsLoading);
 
   const chartConfig = useMemo(
     () => ({
@@ -158,7 +184,7 @@ const ProgressContent: React.FC = () => {
   const renderPhotoItem = React.useCallback(
     ({ item: photo }: { item: (typeof photos)[number] }) => (
       <View style={styles.photoCard}>
-        <Image source={{ uri: photo.photo_url }} style={styles.photoImage} recyclingKey={photo.id} />
+        <Image source={photoSource(photo)} style={styles.photoImage} recyclingKey={photo.id} />
         <View style={styles.photoOverlay} />
         <View style={styles.photoLabelWrap}>
           <Text style={styles.photoLabel}>
@@ -173,7 +199,7 @@ const ProgressContent: React.FC = () => {
 
   // Initial load mirrors the real layout (header, bento, chart, PR card)
   // with skeleton blocks instead of a full-screen spinner.
-  if (combinedLoading && !combinedError) {
+  if (initialLoading && !combinedError) {
     return (
       <ScreenContainer withHeader>
         <View style={styles.headerSection}>
@@ -191,7 +217,7 @@ const ProgressContent: React.FC = () => {
   }
 
   return (
-    <ScreenContainer error={combinedError} onRetry={handleRetry} withHeader
+    <ScreenContainer error={combinedError} onRetry={refetchAll} withHeader
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handlePullRefresh} tintColor={colors.primary} />}
     >
       <View style={styles.headerSection}>
@@ -350,7 +376,7 @@ const ProgressContent: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {prsLoading ? (
+        {prsInitialLoading ? (
           <ActivityIndicator size="small" color={colors.primary} style={styles.prLoading} />
         ) : sortedPrs.length === 0 ? (
           <View style={styles.prEmpty}>
@@ -415,7 +441,7 @@ const ProgressContent: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {photosLoading ? (
+        {photosInitialLoading ? (
           <ActivityIndicator size="small" color={colors.primary} style={styles.photosLoading} />
         ) : photos.length === 0 ? (
           <View style={styles.photosEmpty}>

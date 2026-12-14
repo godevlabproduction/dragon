@@ -10,7 +10,7 @@
  * `deletePhoto` still only ever act on the signed-in user's own rows.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '../services/supabase';
 import { uploadToBucket } from '../services/storageUpload';
@@ -21,6 +21,49 @@ import { toUserMessage } from '../utils/errors';
 
 const PHOTOS_BUCKET = 'progress-photos';
 
+const SIGN_SECONDS = 60 * 60 * 24; // 1 day
+const SIGN_BATCH = 100;
+// Links already signed in this app session, reused until half their life is
+// gone so a refetch doesn't hand every image a new address.
+const signedCache = new Map<string, { url: string; freshUntil: number }>();
+
+/**
+ * Swap the stored `photo_url` for a freshly signed one. The bucket is private
+ * and the stored link is either dead (rows from before signing) or expires a
+ * year after upload. A photo that can't be signed keeps its stored link.
+ */
+const withFreshUrls = async (rows: ProgressPhoto[]): Promise<ProgressPhoto[]> => {
+  const now = Date.now();
+  const missing = rows
+    .map((p) => p.storage_path)
+    .filter((path) => path && (signedCache.get(path)?.freshUntil ?? 0) <= now);
+
+  const batches: string[][] = [];
+  for (let i = 0; i < missing.length; i += SIGN_BATCH) batches.push(missing.slice(i, i + SIGN_BATCH));
+
+  await Promise.all(
+    batches.map(async (paths) => {
+      const { data, error } = await supabase.storage
+        .from(PHOTOS_BUCKET)
+        .createSignedUrls(paths, SIGN_SECONDS);
+      if (error) console.error('❌ Error signing progress photos:', error);
+      (data ?? []).forEach((s) => {
+        if (s.path && s.signedUrl) {
+          signedCache.set(s.path, { url: s.signedUrl, freshUntil: now + (SIGN_SECONDS * 1000) / 2 });
+        }
+      });
+    })
+  );
+
+  return rows.map((p) => ({ ...p, photo_url: signedCache.get(p.storage_path)?.url ?? p.photo_url }));
+};
+
+/** Image source that stays cached on the phone when the signed link changes. */
+export const photoSource = (photo: ProgressPhoto) => ({
+  uri: photo.photo_url,
+  cacheKey: photo.storage_path || undefined,
+});
+
 export const useProgressPhotos = (userId?: string) => {
   const { user } = useAuthContext();
   const [photos, setPhotos] = useState<ProgressPhoto[]>([]);
@@ -30,14 +73,7 @@ export const useProgressPhotos = (userId?: string) => {
 
   const targetId = userId || user?.id;
 
-  useEffect(() => {
-    if (targetId) {
-      fetchPhotos();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetId]);
-
-  const fetchPhotos = async () => {
+  const fetchPhotos = useCallback(async () => {
     if (!targetId) return;
 
     try {
@@ -55,14 +91,18 @@ export const useProgressPhotos = (userId?: string) => {
 
       if (fetchError) throw fetchError;
 
-      setPhotos(data || []);
+      setPhotos(await withFreshUrls(data || []));
     } catch (err: any) {
       console.error('❌ Error fetching progress photos:', err);
       setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
-  };
+  }, [targetId]);
+
+  useEffect(() => {
+    fetchPhotos();
+  }, [fetchPhotos]);
 
   const addPhoto = async (photoType: PhotoType = 'front') => {
     if (!user) return { success: false, error: 'Not authenticated' };

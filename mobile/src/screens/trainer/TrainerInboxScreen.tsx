@@ -25,6 +25,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import type { AppColors } from '../../theme/palettes';
 import { useFocusRefetch } from '../../hooks/useFocusRefetch';
 import { toUserMessage } from '../../utils/errors';
+import { messagePreview } from '../../utils/messagePreview';
 
 interface InboxThread {
   id: string;
@@ -64,7 +65,12 @@ const TrainerInboxScreen: React.FC = () => {
 
       const { data: convs, error: convError } = await supabase
         .from('conversations')
-        .select('id, user_id, last_message_at, unread_count_trainer')
+        .select(
+          'id, user_id, last_message_at, unread_count_trainer, messages(content, image_url, media_type, card)'
+        )
+        // Only the last message of each conversation, for the preview line.
+        .order('created_at', { referencedTable: 'messages', ascending: false })
+        .limit(1, { referencedTable: 'messages' })
         .order('last_message_at', { ascending: false, nullsFirst: false });
 
       if (convError) throw convError;
@@ -74,31 +80,20 @@ const TrainerInboxScreen: React.FC = () => {
       }
 
       const userIds = convs.map(c => c.user_id);
-      const [{ data: profiles }, { data: lastMessages }] = await Promise.all([
-        supabase.from('profiles').select('id, full_name, username').in('id', userIds),
-        supabase
-          .from('messages')
-          .select('conversation_id, content, created_at')
-          .in('conversation_id', convs.map(c => c.id))
-          .order('created_at', { ascending: false })
-          .limit(200),
-      ]);
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, full_name, username')
+        .in('id', userIds);
 
       const nameById = new Map(
         (profiles || []).map(p => [p.id, p.full_name || p.username])
       );
-      const lastByConv = new Map<string, string>();
-      (lastMessages || []).forEach(m => {
-        if (!lastByConv.has(m.conversation_id)) {
-          lastByConv.set(m.conversation_id, m.content);
-        }
-      });
 
       setThreads(
-        convs.map(c => ({
+        convs.map(({ messages, ...c }) => ({
           ...c,
           clientName: nameById.get(c.user_id) || 'Клиент',
-          lastMessage: lastByConv.get(c.id) || null,
+          lastMessage: messagePreview(messages?.[0]),
         }))
       );
     } catch (err: any) {

@@ -65,11 +65,12 @@ export const useChat = (conversationId?: string) => {
   const newestAtRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const markAsRead = useCallback(async (messageId: string) => {
+  const markAsRead = useCallback(async (messageIds: string[]) => {
+    if (!messageIds.length) return;
     const { error: readError } = await supabase
       .from('messages')
       .update({ read_at: new Date().toISOString() })
-      .eq('id', messageId);
+      .in('id', messageIds);
     if (readError) console.error('❌ Error marking message read:', readError);
   }, []);
 
@@ -86,12 +87,17 @@ export const useChat = (conversationId?: string) => {
         if (newestAtRef.current) query = query.gt('created_at', newestAtRef.current);
         const { data, error: catchUpError } = await query;
         if (catchUpError) throw catchUpError;
-        (data || []).forEach(row => appendIncoming(row as Message));
+        const rows = (data || []) as Message[];
+        rows.forEach(row => appendIncoming(row));
+        // They are on screen now, same as a message that arrives live.
+        await markAsRead(
+          rows.filter(m => m.recipient_id === user?.id && !m.read_at).map(m => m.id)
+        );
       } catch (err) {
         console.error('❌ Error catching up messages:', err);
       }
     },
-    [appendIncoming]
+    [appendIncoming, markAsRead, user?.id]
   );
 
   /** (Re)build the realtime channel for one conversation. */
@@ -107,7 +113,7 @@ export const useChat = (conversationId?: string) => {
             const newMessage = payload.new as Message;
             appendIncoming(newMessage);
             if (newMessage.recipient_id === user?.id) {
-              markAsRead(newMessage.id).catch(() => {});
+              markAsRead([newMessage.id]).catch(() => {});
             }
           }
         )
@@ -225,18 +231,9 @@ export const useChat = (conversationId?: string) => {
         // by the live-subscription path below (new message while already
         // watching), so anything unread from before this open would
         // otherwise stay unread forever and keep the header badge stuck.
-        const unreadIds = rows
-          .filter(m => m.recipient_id === user.id && !m.read_at)
-          .map(m => m.id);
-        if (unreadIds.length) {
-          supabase
-            .from('messages')
-            .update({ read_at: new Date().toISOString() })
-            .in('id', unreadIds)
-            .then(({ error: markError }) => {
-              if (markError) console.error('❌ Error marking thread read:', markError);
-            });
-        }
+        markAsRead(
+          rows.filter(m => m.recipient_id === user.id && !m.read_at).map(m => m.id)
+        ).catch(() => {});
 
         activeConvIdRef.current = activeConv.id;
         subscribeChannel(activeConv.id);
@@ -257,7 +254,7 @@ export const useChat = (conversationId?: string) => {
       channelRef.current?.unsubscribe();
       channelRef.current = null;
     };
-  }, [user?.id, conversationId, subscribeChannel]);
+  }, [user?.id, conversationId, subscribeChannel, markAsRead]);
 
   /** Broadcast a "typing" ping · throttled so every keystroke doesn't spam the channel. */
   const notifyTyping = useCallback(() => {

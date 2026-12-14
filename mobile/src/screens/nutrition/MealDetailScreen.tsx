@@ -1,8 +1,8 @@
 /**
  * MealDetailScreen · full-screen detail view for a meal-plan item (native-
  * stack push · back arrow + native swipe-back gesture from the navigator).
- * Larger image, name, kcal + macros, and a "Начин на подготовка" section
- * (hidden when the item has no prep_notes).
+ * Larger image, name, kcal + macros, the ingredients and a "Начин на
+ * подготовка" section (each hidden when the item has none).
  */
 
 import React from 'react';
@@ -64,6 +64,20 @@ const MealDetailScreen: React.FC = () => {
           <Text style={styles.name}>{item.name}</Text>
           <Text style={styles.kcal}>{item.calories} кал</Text>
           {macroParts.length > 0 && <Text style={styles.macros}>{macroParts.join(' · ')}</Text>}
+
+          {item.components?.length > 0 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Состојки</Text>
+              {item.components.map((component, i) => (
+                <View key={i} style={styles.ingredientRow}>
+                  <View style={styles.ingredientDot} />
+                  <Text style={styles.ingredientText}>
+                    {component.grams}г {component.name}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
 
           {!!item.prep_notes && (
             <View style={styles.prepSection}>
@@ -128,6 +142,35 @@ const makeStyles = (c: AppColors) =>
       color: c.textSecondary,
       marginTop: SPACING.xs,
       fontVariant: ['tabular-nums'],
+    },
+    section: {
+      marginTop: SPACING.lg,
+    },
+    sectionTitle: {
+      fontFamily: FONTS.heading,
+      fontSize: FONTS.sizes.md,
+      color: c.text,
+      marginBottom: SPACING.sm,
+    },
+    ingredientRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: c.border,
+    },
+    ingredientDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: c.primary,
+    },
+    ingredientText: {
+      flex: 1,
+      fontFamily: FONTS.body,
+      fontSize: FONTS.sizes.sm,
+      color: c.textSecondary,
     },
     prepSection: {
       marginTop: SPACING.lg,
